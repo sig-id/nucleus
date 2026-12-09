@@ -13,6 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runtime-namespace hooks (`createRuntime`, `poststart`, `poststop`) it wakes
   as the hook's output pipes close (#53).
 - A timed-out hook's stderr is now included in the timeout error.
+- `createContainer` hooks are now waited on like runtime hooks: their output is
+  drained while they run and the runtime wakes as they exit. They run before
+  the seccomp filter is installed, so only `startContainer` keeps the
+  sleep-only wait.
+- A hook `timeout` of 0 is now rejected when the configuration is validated,
+  as the OCI runtime spec requires. It used to be accepted and killed the hook
+  at the first exit check.
+- `nucleus seccomp generate` and trace output now name every syscall a profile
+  can name (364 on x86_64, up from 157). Generated profiles therefore include
+  syscalls that used to be written as `__NR_<n>` and skipped on load, among
+  them ones the built-in filter denies or makes opt-in, such as `mount`, when
+  the traced workload made them. The generator logs a warning listing those so
+  they can be reviewed before the profile is used.
 
 ### Fixed
 - A runtime-namespace hook that wrote more than a pipe buffer (about 64 KiB) to
@@ -22,6 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also no longer holds up the runtime until that descendant exits.
   Container-namespace hooks (`createContainer`, `startContainer`) are still
   read only after they exit (#53).
+- Hooks run by an unprivileged caller could not fork on a busy account. The
+  hook's process limit (`RLIMIT_NPROC`, 1024) counts every task of the user, so
+  once the caller had more than that, a hook's first fork failed with "Resource
+  temporarily unavailable". The limit now applies only to hooks that are
+  switched to `nobody`, which is the case where it bounds the hook itself.
+- `io_pgetevents` resolved to its x86_64 number on every architecture, so
+  `--seccomp-allow io_pgetevents` allowed the wrong syscall on aarch64 and
+  riscv64. `uretprobe`, which exists only on x86_64, is no longer nameable
+  elsewhere.
 - Custom seccomp profiles can now name every syscall the built-in filter
   allows. `statfs`, `fstatfs`, `sched_getparam`, `sched_getscheduler` and the
   six read-only extended-attribute calls (`getxattr`, `lgetxattr`, `fgetxattr`,

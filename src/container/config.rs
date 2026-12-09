@@ -1805,6 +1805,9 @@ impl ContainerConfig {
                 )));
             }
         }
+        if let Some(hooks) = &self.hooks {
+            hooks.validate()?;
+        }
         if self.use_gvisor
             && self.hooks.as_ref().is_some_and(|h| {
                 !h.create_runtime.is_empty()

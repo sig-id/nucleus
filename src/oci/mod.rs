@@ -334,6 +334,18 @@ fn next_hook_wait(
     wait
 }
 
+/// How the runtime waits for a running hook.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum HookWait {
+    /// Read the hook's output while it runs and wake as it exits.
+    Drain,
+    /// Sleep between exit checks and read stderr only after the hook exits,
+    /// making no system call beyond those spawning a hook already needs. For
+    /// hooks run under the workload's seccomp filter, where a custom profile
+    /// need not allow `poll`.
+    Sleep,
+}
+
 /// What one [`HookOutput::pump`] call saw.
 #[derive(Debug, PartialEq, Eq)]
 enum HookPump {
@@ -530,17 +542,19 @@ impl OciHooks {
     ///
     /// If any hook exits non-zero, an error is returned immediately (remaining hooks are skipped).
     pub fn run_hooks(hooks: &[OciHook], state: &OciContainerState, phase: &str) -> Result<()> {
-        Self::run_hooks_in(hooks, state, phase, HookNamespace::Runtime)
+        Self::run_hooks_in(hooks, state, phase, HookNamespace::Runtime, HookWait::Drain)
     }
 
     /// Like [`Self::run_hooks`] for hooks resolved inside the container's
-    /// namespaces (createContainer, startContainer).
+    /// namespaces (createContainer, startContainer). The caller says how to
+    /// wait because only it knows whether the seccomp filter is installed yet.
     pub(crate) fn run_container_hooks(
         hooks: &[OciHook],
         state: &OciContainerState,
         phase: &str,
+        wait: HookWait,
     ) -> Result<()> {
-        Self::run_hooks_in(hooks, state, phase, HookNamespace::Container)
+        Self::run_hooks_in(hooks, state, phase, HookNamespace::Container, wait)
     }
 
     fn run_hooks_in(
@@ -548,6 +562,7 @@ impl OciHooks {
         state: &OciContainerState,
         phase: &str,
         namespace: HookNamespace,
+        wait: HookWait,
     ) -> Result<()> {
         let state_json = Self::state_json(state)?;
         for (i, hook) in hooks.iter().enumerate() {
@@ -559,7 +574,7 @@ impl OciHooks {
                 hook.path
             );
             let executable = Self::validate_hook(hook, phase, namespace)?;
-            Self::spawn_hook(&executable, hook, &state_json, phase, namespace)?;
+            Self::spawn_hook(&executable, hook, &state_json, phase, wait)?;
         }
         Ok(())
     }
@@ -609,7 +624,7 @@ impl OciHooks {
                 &entry.hook,
                 &state_json,
                 phase,
-                HookNamespace::Runtime,
+                HookWait::Drain,
             )?;
         }
         Ok(())
@@ -656,10 +671,40 @@ impl OciHooks {
 
     fn execute_hook(hook: &OciHook, state_json: &str, phase: &str) -> Result<()> {
         let executable = Self::validate_hook(hook, phase, HookNamespace::Runtime)?;
-        Self::spawn_hook(&executable, hook, state_json, phase, HookNamespace::Runtime)
+        Self::spawn_hook(&executable, hook, state_json, phase, HookWait::Drain)
+    }
+
+    /// Reject hook settings the OCI runtime spec forbids, before any phase
+    /// runs. A hook that would only fail at teardown is found at startup.
+    pub(crate) fn validate(&self) -> Result<()> {
+        for (phase, hooks) in [
+            ("createRuntime", &self.create_runtime),
+            ("createContainer", &self.create_container),
+            ("startContainer", &self.start_container),
+            ("poststart", &self.poststart),
+            ("poststop", &self.poststop),
+        ] {
+            for hook in hooks {
+                Self::validate_timeout(hook, phase)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The spec requires a set timeout to be greater than zero. Zero used to
+    /// be accepted and killed the hook at the first exit check.
+    fn validate_timeout(hook: &OciHook, phase: &str) -> Result<()> {
+        if hook.timeout == Some(0) {
+            return Err(NucleusError::HookError(format!(
+                "{} hook {} has timeout 0; a hook timeout must be greater than zero",
+                phase, hook.path
+            )));
+        }
+        Ok(())
     }
 
     fn validate_hook(hook: &OciHook, phase: &str, namespace: HookNamespace) -> Result<PathBuf> {
+        Self::validate_timeout(hook, phase)?;
         let hook_path = Path::new(&hook.path);
         if !hook_path.is_absolute() {
             return Err(NucleusError::HookError(format!(
@@ -718,7 +763,7 @@ impl OciHooks {
         hook: &OciHook,
         state_json: &str,
         phase: &str,
-        namespace: HookNamespace,
+        wait: HookWait,
     ) -> Result<()> {
         use std::os::unix::process::CommandExt;
         use std::process::{Command, Stdio};
@@ -774,7 +819,8 @@ impl OciHooks {
                         }
                     }
                 }
-                if libc::geteuid() == 0 || libc::getuid() == 0 {
+                let runs_as_nobody = libc::geteuid() == 0 || libc::getuid() == 0;
+                if runs_as_nobody {
                     if libc::getgroups(0, std::ptr::null_mut()) != 0
                         && libc::setgroups(0, std::ptr::null()) < 0
                     {
@@ -794,7 +840,19 @@ impl OciHooks {
                 if libc::syscall(libc::SYS_capset, header.as_ptr(), data.as_ptr()) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
-                for resource in [libc::RLIMIT_NPROC, libc::RLIMIT_NOFILE] {
+                // RLIMIT_NPROC counts every task of the user, not this hook's
+                // own. As nobody that bounds what the hook can start. For an
+                // unprivileged caller it counts the caller's whole account,
+                // so on a busy one the hook's first fork fails, and it bounds
+                // nothing: the hook already runs as the caller, under the
+                // caller's own limit.
+                let limits = [libc::RLIMIT_NOFILE, libc::RLIMIT_NPROC];
+                let limits = if runs_as_nobody {
+                    &limits[..]
+                } else {
+                    &limits[..1]
+                };
+                for &resource in limits {
                     let mut limit = libc::rlimit {
                         rlim_cur: 0,
                         rlim_max: 0,
@@ -852,13 +910,11 @@ impl OciHooks {
         // Fast hooks should not pay the old fixed 50 ms polling interval. Start
         // small, then cap the polling cost for longer-running hooks.
         let mut wait_delay = HOOK_WAIT_MIN;
-        let mut output = match namespace {
-            HookNamespace::Runtime => HookOutput::take(&mut child),
-            // startContainer runs under the workload's seccomp filter, and a
-            // custom profile need not allow poll. Keep these hooks to the
-            // calls spawning already needs: sleep between checks, and read
-            // stderr only once the hook has exited.
-            HookNamespace::Container => HookOutput::default(),
+        let mut output = match wait {
+            HookWait::Drain => HookOutput::take(&mut child),
+            // The pipes stay with the child, so waiting only sleeps and
+            // stderr is read below once the hook has exited.
+            HookWait::Sleep => HookOutput::default(),
         };
         let stderr_note = |stderr: String| match stderr.trim() {
             "" => String::new(),
@@ -3037,6 +3093,7 @@ mod tests {
                     &[bash_hook("exit 0")],
                     &creating_state(),
                     "startContainer",
+                    HookWait::Sleep,
                 )
                 .unwrap();
             },
@@ -3064,6 +3121,7 @@ mod tests {
                     &[bash_hook("exit 0")],
                     &creating_state(),
                     "startContainer",
+                    HookWait::Sleep,
                 )
                 .unwrap_err()
                 .to_string();
@@ -3156,7 +3214,7 @@ mod tests {
             &hook,
             &serde_json::to_string(&state).unwrap(),
             "createRuntime",
-            HookNamespace::Runtime,
+            HookWait::Drain,
         );
         busy_handle.join().unwrap();
         result.unwrap();
@@ -3253,15 +3311,51 @@ mod tests {
     }
 
     #[test]
-    fn test_container_namespace_hook_reports_stderr_after_exit() {
-        // Container-namespace hooks are not drained while running; their
-        // stderr is still read once they exit.
+    fn test_sleep_only_hook_reports_stderr_after_exit() {
+        // A hook run under the seccomp filter is not drained while running;
+        // its stderr is still read once it exits.
         let hook = bash_hook("echo boom >&2; exit 4");
         let executable = OciHooks::validate_hook(&hook, "test", HookNamespace::Runtime).unwrap();
-        let err = OciHooks::spawn_hook(&executable, &hook, "{}", "test", HookNamespace::Container)
+        let err = OciHooks::spawn_hook(&executable, &hook, "{}", "test", HookWait::Sleep)
             .unwrap_err()
             .to_string();
         assert!(err.contains("(stderr: boom)"), "{err}");
+    }
+
+    #[test]
+    fn test_oci_hook_may_fork() {
+        // The subshell is a fork. The hook's process limit must not count the
+        // caller's other processes, or this fails on any busy account.
+        let hook = bash_hook("( exit 3 ); exit $?");
+        let err = OciHooks::execute_hook(&hook, "{}", "test")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("exit status: 3"), "{err}");
+    }
+
+    #[test]
+    fn test_oci_hook_zero_timeout_is_rejected() {
+        let mut hook = bash_hook("exit 0");
+        hook.timeout = Some(0);
+        let err = OciHooks::execute_hook(&hook, "{}", "poststart")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("must be greater than zero"), "{err}");
+
+        let hooks = OciHooks {
+            poststop: vec![hook],
+            ..Default::default()
+        };
+        let err = hooks.validate().unwrap_err().to_string();
+        assert!(err.contains("poststop hook"), "{err}");
+
+        let mut hook = bash_hook("exit 0");
+        hook.timeout = None;
+        let hooks = OciHooks {
+            create_runtime: vec![hook],
+            ..Default::default()
+        };
+        hooks.validate().unwrap();
     }
 
     #[test]

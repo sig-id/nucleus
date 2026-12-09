@@ -15,6 +15,7 @@ use crate::filesystem::{
 };
 use crate::isolation::{NamespaceManager, UserNamespaceConfig, UserNamespaceMapper};
 use crate::network::{BridgeDriver, BridgeNetwork, NatBackend, NetworkMode};
+use crate::oci::HookWait;
 use crate::resources::{Cgroup, ResourceStats};
 use crate::security::{
     CapabilityManager, CapabilitySets, GVisorRuntime, LandlockManager, NativeLandlock,
@@ -2334,10 +2335,13 @@ impl Container {
                     pid: std::process::id(),
                     bundle: String::new(),
                 };
+                // The seccomp filter is not installed yet, so this hook can
+                // be waited on like a runtime hook.
                 OciHooks::run_container_hooks(
                     &hooks.create_container,
                     &hook_state,
                     "createContainer",
+                    HookWait::Drain,
                 )?;
             }
         }
@@ -2627,10 +2631,13 @@ impl Container {
                     pid: std::process::id(),
                     bundle: String::new(),
                 };
+                // The workload's seccomp filter is installed by now, and a
+                // custom profile need not allow poll.
                 OciHooks::run_container_hooks(
                     &hooks.start_container,
                     &hook_state,
                     "startContainer",
+                    HookWait::Sleep,
                 )?;
             }
         }
@@ -4546,6 +4553,21 @@ mod tests {
         assert!(fn_body.contains("run_prepared_hooks(&create_runtime_hooks"));
         assert!(!fn_body.contains("OciHooks::run_hooks("));
         assert_eq!(fn_body.matches("OciHooks::run_container_hooks(").count(), 2);
+    }
+
+    #[test]
+    fn test_only_hooks_before_the_seccomp_filter_poll_their_output() {
+        // HookWait::Drain polls the hook's pipes. After install_filter() the
+        // runtime is under the workload's profile, where poll may be a fatal
+        // syscall, so hooks run from there on must use HookWait::Sleep.
+        let source = include_str!("runtime.rs");
+        let fn_body = extract_fn_body(source, "fn setup_and_exec");
+        let seccomp = fn_body.find("native_seccomp.install_filter()").unwrap();
+        let (before, after) = fn_body.split_at(seccomp);
+        assert!(before.contains("HookWait::Drain"));
+        assert!(!after.contains("HookWait::Drain"));
+        assert!(!after.contains("run_prepared_hooks("));
+        assert!(after.contains("HookWait::Sleep"));
     }
 
     #[test]
