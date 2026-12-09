@@ -304,7 +304,7 @@ impl ContainerState {
             OciStatus::Stopped => "stopped",
         };
         serde_json::json!({
-            "ociVersion": "1.0.2",
+            "ociVersion": crate::oci::OCI_SPEC_VERSION,
             "id": self.id,
             "status": live_status,
             "pid": if live_status == "stopped" { 0 } else { self.pid },

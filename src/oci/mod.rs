@@ -17,6 +17,10 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 use tracing::{debug, info, warn};
 
+/// Version of the OCI runtime specification Nucleus implements, reported in
+/// generated configs, `state` output and `nucleus --version`.
+pub const OCI_SPEC_VERSION: &str = "1.0.2";
+
 /// OCI Runtime Specification configuration
 ///
 /// This implements a subset of the OCI runtime spec for gVisor compatibility
@@ -1065,7 +1069,7 @@ impl OciConfig {
     /// Create a minimal OCI config for Nucleus containers
     pub fn new(command: Vec<String>, hostname: Option<String>) -> Self {
         Self {
-            oci_version: "1.0.2".to_string(),
+            oci_version: OCI_SPEC_VERSION.to_string(),
             root: OciRoot {
                 path: "rootfs".to_string(),
                 readonly: true,
