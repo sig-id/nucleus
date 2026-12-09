@@ -685,6 +685,7 @@ const RUN_CONFIG_PATH_CONFLICTS: &[&str] = &[
     "credential_broker_no_proxy_env",
     "broker_socket",
     "broker_proxy_listen",
+    "add_hosts",
     "dns",
     "nat_backend",
     "bridge_name",
@@ -788,6 +789,7 @@ const RUN_CONFIG_FD_CONFLICTS: &[&str] = &[
     "credential_broker_no_proxy_env",
     "broker_socket",
     "broker_proxy_listen",
+    "add_hosts",
     "dns",
     "nat_backend",
     "bridge_name",
@@ -1100,6 +1102,12 @@ enum Commands {
         /// forwarder; HTTP(S)_PROXY point here unless --no-broker-proxy-env.
         #[arg(long = "broker-proxy-listen", value_name = "ADDR:PORT")]
         broker_proxy_listen: Option<String>,
+
+        /// Resolve NAME to IP inside the container (repeatable), and no other
+        /// name: the container's own /etc/hosts holds localhost and these. With
+        /// --network none, IP must be loopback.
+        #[arg(long = "add-host", value_name = "NAME:IP")]
+        add_hosts: Vec<String>,
 
         /// DNS servers (repeatable). Required for bridge mode in production.
         #[arg(long)]
@@ -1607,6 +1615,7 @@ struct RunConfig {
     credential_broker_no_proxy_env: bool,
     broker_socket: Option<String>,
     broker_proxy_listen: Option<String>,
+    add_hosts: Vec<String>,
     dns: Vec<String>,
     nat_backend: NatBackend,
     bridge_name: String,
@@ -1719,6 +1728,7 @@ impl Default for RunConfig {
             credential_broker_no_proxy_env: false,
             broker_socket: None,
             broker_proxy_listen: None,
+            add_hosts: Vec::new(),
             dns: Vec::new(),
             nat_backend: NatBackend::Auto,
             bridge_name: "nucleus0".into(),
@@ -2328,6 +2338,7 @@ fn try_main() -> Result<i32> {
             credential_broker_no_proxy_env,
             broker_socket,
             broker_proxy_listen,
+            add_hosts,
             dns,
             nat_backend,
             bridge_name,
@@ -2451,6 +2462,7 @@ fn try_main() -> Result<i32> {
                     credential_broker_no_proxy_env,
                     broker_socket,
                     broker_proxy_listen,
+                    add_hosts,
                     dns,
                     nat_backend,
                     bridge_name,
@@ -2678,6 +2690,7 @@ fn try_main() -> Result<i32> {
                 credential_broker_no_proxy_env,
                 broker_socket,
                 broker_proxy_listen,
+                add_hosts,
                 dns,
                 nat_backend,
                 bridge_name,
@@ -3300,6 +3313,27 @@ fn try_main() -> Result<i32> {
                 })?;
                 config = config.with_broker_proxy_listen(addr, !credential_broker_no_proxy_env);
             }
+            if !add_hosts.is_empty() {
+                let mut hosts = Vec::with_capacity(add_hosts.len());
+                for entry in &add_hosts {
+                    let (name, ip) = entry.split_once(':').ok_or_else(|| {
+                        NucleusError::ConfigError(format!(
+                            "Invalid --add-host '{entry}': expected NAME:IP"
+                        ))
+                    })?;
+                    let ip = ip
+                        .trim_start_matches('[')
+                        .trim_end_matches(']')
+                        .parse()
+                        .map_err(|e| {
+                            NucleusError::ConfigError(format!(
+                                "Invalid --add-host address in '{entry}': {e}"
+                            ))
+                        })?;
+                    hosts.push((name.to_ascii_lowercase(), ip));
+                }
+                config = config.with_add_hosts(hosts);
+            }
 
             // OCI lifecycle hooks
             if let Some(hooks_path) = hooks {
@@ -3652,6 +3686,7 @@ mod tests {
             credential_broker_no_proxy_env: true,
             broker_socket: None,
             broker_proxy_listen: None,
+            add_hosts: Vec::new(),
             dns: vec!["8.8.8.8".to_string()],
             nat_backend: NatBackend::Kernel,
             bridge_name: "nucleus0".into(),
@@ -3781,6 +3816,7 @@ mod tests {
             credential_broker_no_proxy_env: false,
             broker_socket: None,
             broker_proxy_listen: None,
+            add_hosts: Vec::new(),
             dns: Vec::new(),
             nat_backend: NatBackend::Auto,
             bridge_name: "nucleus0".into(),
@@ -4111,6 +4147,10 @@ service_mode = "strict-agent"
             "/run/relay.sock",
             "--broker-proxy-listen",
             "127.0.0.1:3128",
+            "--add-host",
+            "api.vendor.example:127.0.0.1",
+            "--add-host",
+            "chatgpt.com:127.0.0.1",
             "--",
             "true",
         ])
@@ -4119,19 +4159,25 @@ service_mode = "strict-agent"
             Commands::Create {
                 broker_socket,
                 broker_proxy_listen,
+                add_hosts,
                 ..
             } => {
                 assert_eq!(broker_socket.as_deref(), Some("/run/relay.sock"));
                 assert_eq!(broker_proxy_listen.as_deref(), Some("127.0.0.1:3128"));
+                assert_eq!(
+                    add_hosts,
+                    ["api.vendor.example:127.0.0.1", "chatgpt.com:127.0.0.1"]
+                );
             }
             _ => panic!("expected create"),
         }
         let config = parse_run_config(
-            "broker_socket = \"/run/relay.sock\"\nbroker_proxy_listen = \"127.0.0.1:3128\"\ncommand = [\"true\"]\n",
+            "broker_socket = \"/run/relay.sock\"\nbroker_proxy_listen = \"127.0.0.1:3128\"\nadd_hosts = [\"api.vendor.example:127.0.0.1\"]\ncommand = [\"true\"]\n",
             "test",
             Some(RunConfigFormat::Toml),
         )
         .unwrap();
+        assert_eq!(config.add_hosts, ["api.vendor.example:127.0.0.1"]);
         assert_eq!(config.broker_socket.as_deref(), Some("/run/relay.sock"));
         assert_eq!(
             config.broker_proxy_listen.as_deref(),

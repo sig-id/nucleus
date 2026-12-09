@@ -3,6 +3,7 @@ pub(crate) mod broker_forwarder;
 mod config;
 mod egress;
 mod firewall;
+pub(crate) mod hosts;
 pub(crate) mod netlink;
 pub(crate) mod netns;
 mod state;

@@ -789,6 +789,12 @@ pub struct ContainerConfig {
     /// mounted. See [`ContainerConfig::with_broker_proxy_listen`].
     pub broker_proxy_listen: Option<std::net::SocketAddr>,
 
+    /// Names the container resolves, and the addresses they resolve to: the
+    /// container's own `/etc/hosts` holds `localhost` and these, and name
+    /// resolution reads that file and nothing else. See
+    /// [`ContainerConfig::with_add_hosts`].
+    pub add_hosts: Vec<(String, std::net::IpAddr)>,
+
     /// Health check configuration for long-running services.
     pub health_check: Option<HealthCheck>,
 
@@ -1024,6 +1030,7 @@ impl ContainerConfig {
             credential_broker_token,
             broker_socket: None,
             broker_proxy_listen: None,
+            add_hosts: Vec::new(),
             health_check: None,
             readiness_probe: None,
             secrets: Vec::new(),
@@ -1241,6 +1248,52 @@ impl ContainerConfig {
             }
         }
         self
+    }
+
+    /// Resolve each name to its address inside the container, and no other name
+    /// (Docker's `--add-host`). A harness that is to reach the broker by a
+    /// vendor's own host name is given that name at the broker's loopback
+    /// address.
+    #[must_use]
+    pub fn with_add_hosts(mut self, hosts: Vec<(String, std::net::IpAddr)>) -> Self {
+        self.add_hosts = hosts;
+        self
+    }
+
+    /// The container's `/etc/hosts` when it has host entries: `localhost` and them.
+    pub(crate) fn hosts_file(&self) -> Option<String> {
+        if self.add_hosts.is_empty() {
+            return None;
+        }
+        let mut file = String::from("127.0.0.1\tlocalhost\n::1\tlocalhost\n");
+        for (name, ip) in &self.add_hosts {
+            file.push_str(&format!("{ip}\t{name}\n"));
+        }
+        Some(file)
+    }
+
+    fn validate_add_hosts(&self) -> crate::error::Result<()> {
+        for (name, ip) in &self.add_hosts {
+            let label_ok = |l: &str| {
+                !l.is_empty()
+                    && l.len() <= 63
+                    && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    && !l.starts_with('-')
+                    && !l.ends_with('-')
+            };
+            if name.len() > 253 || !name.split('.').all(label_ok) {
+                return Err(crate::error::NucleusError::ConfigError(format!(
+                    "--add-host name {name:?} is not a host name"
+                )));
+            }
+            // With no network, a name may lead only back into the container.
+            if matches!(self.network, crate::network::NetworkMode::None) && !ip.is_loopback() {
+                return Err(crate::error::NucleusError::ConfigError(format!(
+                    "--add-host {name}:{ip}: with network none an address must be loopback"
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Whether the broker socket itself is mounted into the container.
@@ -1957,6 +2010,7 @@ impl ContainerConfig {
         }
         self.validate_credential_broker()?;
         self.validate_broker_socket()?;
+        self.validate_add_hosts()?;
         if self.use_gvisor
             && matches!(self.network, crate::network::NetworkMode::Bridge(_))
             && self.egress_policy.is_some()
@@ -2288,6 +2342,45 @@ mod tests {
             .with_gvisor(false)
             .with_broker_proxy_listen("127.0.0.1:8080".parse().unwrap(), true);
         assert!(orphan.validate_broker_socket().is_err());
+    }
+
+    #[test]
+    fn add_hosts_are_host_names_and_stay_inside_a_network_less_container() {
+        let with = |entries: &[(&str, &str)]| {
+            ContainerConfig::try_new(None, vec!["/bin/true".to_string()])
+                .unwrap()
+                .with_add_hosts(
+                    entries
+                        .iter()
+                        .map(|(n, ip)| ((*n).to_string(), ip.parse().unwrap()))
+                        .collect(),
+                )
+        };
+        let ok = with(&[("api.vendor.example", "127.0.0.1"), ("chatgpt.com", "::1")]);
+        assert!(ok.validate_add_hosts().is_ok());
+        assert_eq!(
+            ok.hosts_file().as_deref(),
+            Some("127.0.0.1\tlocalhost\n::1\tlocalhost\n127.0.0.1\tapi.vendor.example\n::1\tchatgpt.com\n")
+        );
+        // With network none a name may only lead back into the container.
+        assert!(with(&[("api.vendor.example", "10.0.0.1")])
+            .validate_add_hosts()
+            .is_err());
+        for bad in [
+            "",
+            "-x.example",
+            "x-.example",
+            "a..b",
+            "white space",
+            "a_b.example",
+        ] {
+            assert!(
+                with(&[(bad, "127.0.0.1")]).validate_add_hosts().is_err(),
+                "{bad:?}"
+            );
+        }
+        // No entries, no file: the container's resolution is left as it was.
+        assert_eq!(with(&[]).hosts_file(), None);
     }
 
     #[test]

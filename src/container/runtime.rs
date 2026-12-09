@@ -2261,6 +2261,9 @@ impl Container {
             }
         }
 
+        // 7e'. Host entries: the container resolves those names, and no other.
+        crate::network::hosts::place_host_entries(&container_root, &self.config)?;
+
         // 7f. Mount secrets on an in-memory tmpfs in all modes.
         mount_secrets_inmemory(
             &container_root,
