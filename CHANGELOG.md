@@ -6,7 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- No unreleased changes.
+
+### Changed
+- Lifecycle hooks are noticed sooner after they exit. The runtime used to check
+  every 50 ms; it now starts at 1 ms and backs off to 50 ms, and for
+  runtime-namespace hooks (`createRuntime`, `poststart`, `poststop`) it wakes
+  as the hook's output pipes close (#53).
+- A timed-out hook's stderr is now included in the timeout error.
+
+### Fixed
+- A runtime-namespace hook that wrote more than a pipe buffer (about 64 KiB) to
+  stdout or stderr blocked until its timeout, because the output was not read
+  while the hook ran. Both streams are now drained; stderr is kept up to
+  64 KiB for the error message. A failed hook whose descendant kept stderr open
+  also no longer holds up the runtime until that descendant exits.
+  Container-namespace hooks (`createContainer`, `startContainer`) are still
+  read only after they exit (#53).
+- Custom seccomp profiles can now name every syscall the built-in filter
+  allows. `statfs`, `fstatfs`, `sched_getparam`, `sched_getscheduler` and the
+  six read-only extended-attribute calls (`getxattr`, `lgetxattr`, `fgetxattr`,
+  `listxattr`, `llistxattr`, `flistxattr`) were allowed by number but unknown
+  by name, so a profile listing them logged "Unknown syscall" and denied them;
+  `ls -l` on a filesystem with ACLs was one way to hit this. The name resolver
+  is now a table, and a test fails if a base-allowed syscall is added without a
+  name (#52).
 
 ## [0.7.0] - 2026-11-20
 

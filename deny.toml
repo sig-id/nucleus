@@ -20,3 +20,13 @@ allow-registry = [
     "https://github.com/rust-lang/crates.io-index",
     "sparse+https://index.crates.io/",
 ]
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause", # curve25519-dalek, ed25519-dalek, subtle
+    "MPL-2.0",      # option-ext (via dirs)
+    "Unicode-3.0",  # unicode-ident (via proc-macro2/syn)
+]
