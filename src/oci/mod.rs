@@ -3048,6 +3048,9 @@ mod tests {
         assert_eq!(next_hook_wait(&mut delay, short_remaining), short_remaining);
     }
 
+    /// A hook running `body` under bash. Use it directly only in tests whose
+    /// hook never reaches the runtime trust check; otherwise use
+    /// [`bash_hook!`], which knows where that check cannot pass.
     fn bash_hook(body: &str) -> OciHook {
         let bash = Path::new(&find_bash()).canonicalize().unwrap();
         OciHook {
@@ -3056,6 +3059,38 @@ mod tests {
             env: vec![],
             timeout: Some(5),
         }
+    }
+
+    /// Set by the flake's nextest check, which runs inside the Nix build sandbox.
+    const NIX_SANDBOX_ENV: &str = "NUCLEUS_TEST_NIX_SANDBOX";
+
+    /// [`bash_hook`], or `None` where a runtime hook at that path cannot run.
+    /// The Nix build sandbox maps only the build user into its user namespace,
+    /// so `/nix`, which holds bash there, has an owner the runtime trust check
+    /// cannot verify. Only there is that expected; anywhere else the test runs
+    /// and fails on the refusal.
+    fn runtime_bash_hook(body: &str) -> Option<OciHook> {
+        let hook = bash_hook(body);
+        if std::env::var_os(NIX_SANDBOX_ENV).is_some() {
+            let dir = Path::new(&hook.path).parent().unwrap();
+            if let Err(e) = crate::filesystem::trusted_directory(dir, false) {
+                eprintln!("skipped in the Nix build sandbox: {e}");
+                return None;
+            }
+        }
+        Some(hook)
+    }
+
+    /// A bash hook for a test that runs it through the runtime trust check.
+    /// Inside the Nix build sandbox, where that check cannot pass, the calling
+    /// test returns early instead.
+    macro_rules! bash_hook {
+        ($body:expr $(,)?) => {
+            match runtime_bash_hook($body) {
+                Some(hook) => hook,
+                None => return,
+            }
+        };
     }
 
     const USERNS_TEST_CHILD_ENV: &str = "NUCLEUS_TEST_USERNS_CHILD";
@@ -3107,7 +3142,7 @@ mod tests {
 
     #[test]
     fn prepared_runtime_hook_runs_after_entering_user_namespace() {
-        let hooks = [bash_hook("exit 0")];
+        let hooks = [bash_hook!("exit 0")];
         let prepared = OciHooks::prepare_hooks(&hooks, "createRuntime").unwrap();
         in_unmapped_user_namespace(
             "prepared_runtime_hook_runs_after_entering_user_namespace",
@@ -3173,7 +3208,7 @@ mod tests {
 
     #[test]
     fn prepared_hook_rejects_replaced_executable() {
-        let hook = bash_hook("exit 0");
+        let hook = bash_hook!("exit 0");
         let mut prepared = OciHooks::prepare_hooks(&[hook], "createRuntime").unwrap();
         prepared[0].identity.1 ^= 1;
         let err = OciHooks::run_prepared_hooks(&prepared, &creating_state(), "createRuntime")
@@ -3184,7 +3219,7 @@ mod tests {
 
     #[test]
     fn hook_receives_state_with_unprivileged_credentials() {
-        let hook = bash_hook(
+        let hook = bash_hook!(
             r#"IFS= read -r state || [[ -n $state ]]
             [[ "$state" == '{"id":"test"}' && $EUID != 0 ]] || exit 1
             while read -r key value _; do
@@ -3264,7 +3299,7 @@ mod tests {
 
     #[test]
     fn test_oci_hook_nonzero_exit_is_error() {
-        let hook = bash_hook("exit 1");
+        let hook = bash_hook!("exit 1");
         let state = OciContainerState {
             oci_version: "1.0.2".to_string(),
             id: "test".to_string(),
@@ -3286,7 +3321,7 @@ mod tests {
 
     #[test]
     fn test_oci_hook_timeout_kills_and_reaps_child() {
-        let mut hook = bash_hook("echo $$ >&2; while :; do :; done");
+        let mut hook = bash_hook!("echo $$ >&2; while :; do :; done");
         hook.timeout = Some(1);
         let err = OciHooks::execute_hook(&hook, "{}", "test")
             .unwrap_err()
@@ -3311,7 +3346,7 @@ mod tests {
         // 200 kB on each stream is more than a pipe holds. Unread, the hook
         // would block on the write until its timeout.
         let hook =
-            bash_hook("printf 'boom%200000s' '' >&2; printf '%200000s' ''; echo done >&2; exit 3");
+            bash_hook!("printf 'boom%200000s' '' >&2; printf '%200000s' ''; echo done >&2; exit 3");
         let start = std::time::Instant::now();
         let err = OciHooks::execute_hook(&hook, "{}", "test")
             .unwrap_err()
@@ -3352,7 +3387,7 @@ mod tests {
     fn test_sleep_only_hook_reports_stderr_after_exit() {
         // A hook run under the seccomp filter is not drained while running;
         // its stderr is still read once it exits.
-        let hook = bash_hook("echo boom >&2; exit 4");
+        let hook = bash_hook!("echo boom >&2; exit 4");
         let executable = OciHooks::validate_hook(&hook, "test", HookNamespace::Runtime).unwrap();
         let err = OciHooks::spawn_hook(&executable, &hook, "{}", "test", HookWait::Sleep)
             .unwrap_err()
@@ -3364,7 +3399,7 @@ mod tests {
     fn test_oci_hook_may_fork() {
         // The subshell is a fork. The hook's process limit must not count the
         // caller's other processes, or this fails on any busy account.
-        let hook = bash_hook("( exit 3 ); exit $?");
+        let hook = bash_hook!("( exit 3 ); exit $?");
         let err = OciHooks::execute_hook(&hook, "{}", "test")
             .unwrap_err()
             .to_string();
@@ -3404,8 +3439,8 @@ mod tests {
         fs::write(&marker, "").unwrap();
         fs::set_permissions(&marker, fs::Permissions::from_mode(0o666)).unwrap();
         let hooks = vec![
-            bash_hook("exit 1"),
-            bash_hook(&format!("echo ran > {}", marker.display())),
+            bash_hook!("exit 1"),
+            bash_hook!(&format!("echo ran > {}", marker.display())),
         ];
         let state = OciContainerState {
             oci_version: "1.0.2".to_string(),
