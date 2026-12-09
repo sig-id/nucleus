@@ -2202,21 +2202,42 @@ const SYSCALL_TABLE: &[(&str, i64)] = &[
     ("request_key", libc::SYS_request_key),
     ("keyctl", libc::SYS_keyctl),
     // IO pgetevents
+    // libc does not define this one for glibc targets. Numbers below 424
+    // differ between x86_64 and the generic table (aarch64, riscv64).
+    #[cfg(target_arch = "x86_64")]
     ("io_pgetevents", 333),
+    #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+    ("io_pgetevents", 292),
     // LSM
     ("lsm_get_self_attr", 459),
     ("lsm_set_self_attr", 460),
     ("lsm_list_modules", 461),
     #[cfg(target_arch = "x86_64")]
     ("lookup_dcookie", libc::SYS_lookup_dcookie),
+    // x86_64 only: no other architecture has this syscall.
+    #[cfg(target_arch = "x86_64")]
     ("uretprobe", 335),
 ];
 
-fn syscall_name_to_number(name: &str) -> Option<i64> {
+pub(super) fn syscall_name_to_number(name: &str) -> Option<i64> {
     SYSCALL_TABLE
         .iter()
         .find(|(known, _)| *known == name)
         .map(|&(_, nr)| nr)
+}
+
+/// The name of a syscall number on this architecture, if the table has it.
+pub(super) fn syscall_number_to_name(nr: i64) -> Option<&'static str> {
+    SYSCALL_TABLE
+        .iter()
+        .find(|&&(_, known)| known == nr)
+        .map(|&(name, _)| name)
+}
+
+/// Whether the built-in filter allows `nr` with networking on and nothing
+/// opted into. Syscalls it only allows with argument filters count.
+pub(super) fn allowed_by_default(nr: i64) -> bool {
+    SeccompManager::minimal_filter(true, &[], false).is_ok_and(|rules| rules.contains_key(&nr))
 }
 
 impl Default for SeccompManager {
@@ -2501,6 +2522,51 @@ mod tests {
             unnamed.is_empty(),
             "base-allowed syscall numbers with no SYSCALL_TABLE entry: {unnamed:?}"
         );
+    }
+
+    #[test]
+    fn test_syscall_table_has_no_duplicate_numbers() {
+        // Number-to-name lookup returns the first match, so two names on one
+        // number would make trace output and generated profiles use the wrong
+        // one. It also catches a number copied from another architecture.
+        let mut seen = std::collections::BTreeMap::new();
+        for &(name, nr) in SYSCALL_TABLE {
+            if let Some(first) = seen.insert(nr, name) {
+                panic!("SYSCALL_TABLE maps both {first} and {name} to {nr}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_syscall_numbers_resolve_back_to_their_names() {
+        for &(name, nr) in SYSCALL_TABLE {
+            assert_eq!(syscall_number_to_name(nr), Some(name));
+        }
+        assert_eq!(syscall_number_to_name(99999), None);
+    }
+
+    #[test]
+    fn test_architecture_specific_numbers() {
+        // These two are written as literals, so nothing but this test ties
+        // them to the architecture being built.
+        #[cfg(target_arch = "x86_64")]
+        {
+            assert_eq!(syscall_name_to_number("io_pgetevents"), Some(333));
+            assert_eq!(syscall_name_to_number("uretprobe"), Some(335));
+        }
+        #[cfg(any(target_arch = "aarch64", target_arch = "riscv64"))]
+        {
+            assert_eq!(syscall_name_to_number("io_pgetevents"), Some(292));
+            assert_eq!(syscall_name_to_number("uretprobe"), None);
+        }
+    }
+
+    #[test]
+    fn test_allowed_by_default_separates_base_from_opt_in() {
+        assert!(allowed_by_default(libc::SYS_read));
+        assert!(allowed_by_default(libc::SYS_mmap), "argument-filtered");
+        assert!(!allowed_by_default(libc::SYS_mount));
+        assert!(!allowed_by_default(libc::SYS_io_uring_setup), "opt-in");
     }
 
     #[test]
