@@ -317,7 +317,13 @@ pub(crate) enum HookNamespace {
     Container,
 }
 
+const HOOK_WAIT_MIN: std::time::Duration = std::time::Duration::from_millis(1);
 const HOOK_WAIT_MAX: std::time::Duration = std::time::Duration::from_millis(50);
+/// How much of a hook's stderr is kept for the error message.
+const HOOK_STDERR_LIMIT: usize = 64 * 1024;
+/// Reads allowed when collecting what a finished hook left in its pipes. A
+/// descendant that inherited them may keep writing, so this is bounded.
+const HOOK_FINAL_READS: usize = 256;
 
 fn next_hook_wait(
     delay: &mut std::time::Duration,
@@ -326,6 +332,118 @@ fn next_hook_wait(
     let wait = (*delay).min(remaining);
     *delay = (*delay * 2).min(HOOK_WAIT_MAX);
     wait
+}
+
+/// What one [`HookOutput::pump`] call saw.
+#[derive(Debug, PartialEq, Eq)]
+enum HookPump {
+    /// Nothing arrived before the wait ran out.
+    Idle,
+    /// Something was read and at least one pipe is still open.
+    Read,
+    /// The last open pipe closed: the hook has exited or is about to.
+    Closed,
+}
+
+/// A running hook's stdout and stderr, read while the hook runs.
+///
+/// A hook that writes more than a pipe buffer to either stream would
+/// otherwise block until its timeout. Waiting on the pipes also reports the
+/// hook's exit as it happens, because both close, instead of after a polling
+/// interval. With no pipes held (the default) this only sleeps.
+#[derive(Default)]
+struct HookOutput {
+    stdout: Option<std::process::ChildStdout>,
+    stderr: Option<std::process::ChildStderr>,
+    captured: Vec<u8>,
+}
+
+impl HookOutput {
+    fn take(child: &mut std::process::Child) -> Self {
+        Self {
+            stdout: child.stdout.take(),
+            stderr: child.stderr.take(),
+            captured: Vec::new(),
+        }
+    }
+
+    fn is_open(&self) -> bool {
+        self.stdout.is_some() || self.stderr.is_some()
+    }
+
+    /// Wait up to `wait` for output and read what arrived. Stdout is
+    /// discarded; stderr is kept up to [`HOOK_STDERR_LIMIT`].
+    fn pump(&mut self, wait: std::time::Duration) -> std::io::Result<HookPump> {
+        use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
+        use std::os::fd::AsFd;
+
+        if !self.is_open() {
+            std::thread::sleep(wait);
+            return Ok(HookPump::Idle);
+        }
+        // Round up so a sub-millisecond wait does not become a busy loop.
+        let millis = u16::try_from(wait.as_micros().div_ceil(1000)).unwrap_or(u16::MAX);
+        let mut fds = Vec::with_capacity(2);
+        if let Some(pipe) = &self.stdout {
+            fds.push(PollFd::new(pipe.as_fd(), PollFlags::POLLIN));
+        }
+        if let Some(pipe) = &self.stderr {
+            fds.push(PollFd::new(pipe.as_fd(), PollFlags::POLLIN));
+        }
+        match poll(&mut fds, PollTimeout::from(millis)) {
+            Ok(0) | Err(nix::errno::Errno::EINTR) => return Ok(HookPump::Idle),
+            Ok(_) => {}
+            Err(e) => return Err(e.into()),
+        }
+        // Hang-up and error count as ready: the read below then reports them.
+        let mut ready = fds
+            .iter()
+            .map(|fd| fd.revents().is_none_or(|events| !events.is_empty()))
+            .collect::<Vec<_>>()
+            .into_iter();
+        let stdout_ready = self.stdout.is_some() && ready.next().unwrap_or(false);
+        let stderr_ready = self.stderr.is_some() && ready.next().unwrap_or(false);
+
+        let mut buf = [0u8; 16 * 1024];
+        if stdout_ready && Self::read_ready(self.stdout.as_mut(), &mut buf).is_none() {
+            self.stdout = None;
+        }
+        if stderr_ready {
+            match Self::read_ready(self.stderr.as_mut(), &mut buf) {
+                Some(n) => {
+                    let room = HOOK_STDERR_LIMIT.saturating_sub(self.captured.len());
+                    self.captured.extend_from_slice(&buf[..n.min(room)]);
+                }
+                None => self.stderr = None,
+            }
+        }
+        Ok(if self.is_open() {
+            HookPump::Read
+        } else {
+            HookPump::Closed
+        })
+    }
+
+    /// One read from a pipe that poll reported ready, so it cannot block.
+    /// `None` means the pipe is finished (end of file or a read error).
+    fn read_ready(pipe: Option<&mut impl std::io::Read>, buf: &mut [u8]) -> Option<usize> {
+        match pipe?.read(buf) {
+            Ok(0) => None,
+            Ok(n) => Some(n),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => Some(0),
+            Err(_) => None,
+        }
+    }
+
+    /// The stderr written so far, without waiting for more.
+    fn stderr_so_far(&mut self) -> String {
+        for _ in 0..HOOK_FINAL_READS {
+            if !matches!(self.pump(std::time::Duration::ZERO), Ok(HookPump::Read)) {
+                break;
+            }
+        }
+        String::from_utf8_lossy(&self.captured).into_owned()
+    }
 }
 
 /// A runtime-namespace hook validated before entering the container namespaces.
@@ -441,7 +559,7 @@ impl OciHooks {
                 hook.path
             );
             let executable = Self::validate_hook(hook, phase, namespace)?;
-            Self::spawn_hook(&executable, hook, &state_json, phase)?;
+            Self::spawn_hook(&executable, hook, &state_json, phase, namespace)?;
         }
         Ok(())
     }
@@ -486,7 +604,13 @@ impl OciHooks {
                     entry.executable
                 )));
             }
-            Self::spawn_hook(&entry.executable, &entry.hook, &state_json, phase)?;
+            Self::spawn_hook(
+                &entry.executable,
+                &entry.hook,
+                &state_json,
+                phase,
+                HookNamespace::Runtime,
+            )?;
         }
         Ok(())
     }
@@ -532,7 +656,7 @@ impl OciHooks {
 
     fn execute_hook(hook: &OciHook, state_json: &str, phase: &str) -> Result<()> {
         let executable = Self::validate_hook(hook, phase, HookNamespace::Runtime)?;
-        Self::spawn_hook(&executable, hook, state_json, phase)
+        Self::spawn_hook(&executable, hook, state_json, phase, HookNamespace::Runtime)
     }
 
     fn validate_hook(hook: &OciHook, phase: &str, namespace: HookNamespace) -> Result<PathBuf> {
@@ -589,7 +713,13 @@ impl OciHooks {
         Ok(executable)
     }
 
-    fn spawn_hook(executable: &Path, hook: &OciHook, state_json: &str, phase: &str) -> Result<()> {
+    fn spawn_hook(
+        executable: &Path,
+        hook: &OciHook,
+        state_json: &str,
+        phase: &str,
+        namespace: HookNamespace,
+    ) -> Result<()> {
         use std::os::unix::process::CommandExt;
         use std::process::{Command, Stdio};
         let mut cmd = Command::new(executable);
@@ -721,7 +851,19 @@ impl OciHooks {
         let timeout = std::time::Duration::from_secs(timeout_secs);
         // Fast hooks should not pay the old fixed 50 ms polling interval. Start
         // small, then cap the polling cost for longer-running hooks.
-        let mut wait_delay = std::time::Duration::from_millis(1);
+        let mut wait_delay = HOOK_WAIT_MIN;
+        let mut output = match namespace {
+            HookNamespace::Runtime => HookOutput::take(&mut child),
+            // startContainer runs under the workload's seccomp filter, and a
+            // custom profile need not allow poll. Keep these hooks to the
+            // calls spawning already needs: sleep between checks, and read
+            // stderr only once the hook has exited.
+            HookNamespace::Container => HookOutput::default(),
+        };
+        let stderr_note = |stderr: String| match stderr.trim() {
+            "" => String::new(),
+            stderr => format!(" (stderr: {stderr})"),
+        };
 
         loop {
             match child.try_wait() {
@@ -729,41 +871,50 @@ impl OciHooks {
                     if status.success() {
                         debug!("{} hook {} completed successfully", phase, hook.path);
                         return Ok(());
-                    } else {
-                        let stderr = child
-                            .stderr
-                            .take()
-                            .map(|mut e| {
-                                let mut buf = String::new();
-                                use std::io::Read;
-                                let _ = e.read_to_string(&mut buf);
-                                buf
-                            })
-                            .unwrap_or_default();
-                        return Err(NucleusError::HookError(format!(
-                            "{} hook {} exited with status: {}{}",
-                            phase,
-                            hook.path,
-                            status,
-                            if stderr.is_empty() {
-                                String::new()
-                            } else {
-                                format!(" (stderr: {})", stderr.trim())
-                            }
-                        )));
                     }
+                    let stderr = match child.stderr.take() {
+                        Some(mut pipe) => {
+                            let mut buf = String::new();
+                            use std::io::Read;
+                            let _ = pipe.read_to_string(&mut buf);
+                            buf
+                        }
+                        None => output.stderr_so_far(),
+                    };
+                    return Err(NucleusError::HookError(format!(
+                        "{} hook {} exited with status: {}{}",
+                        phase,
+                        hook.path,
+                        status,
+                        stderr_note(stderr)
+                    )));
                 }
                 Ok(None) => {
                     if start.elapsed() >= timeout {
                         let _ = child.kill();
                         let _ = child.wait();
                         return Err(NucleusError::HookError(format!(
-                            "{} hook {} timed out after {}s",
-                            phase, hook.path, timeout_secs
+                            "{} hook {} timed out after {}s{}",
+                            phase,
+                            hook.path,
+                            timeout_secs,
+                            stderr_note(output.stderr_so_far())
                         )));
                     }
                     let remaining = timeout.saturating_sub(start.elapsed());
-                    std::thread::sleep(next_hook_wait(&mut wait_delay, remaining));
+                    match output.pump(next_hook_wait(&mut wait_delay, remaining)) {
+                        // The hook is exiting; do not sit out a long interval.
+                        Ok(HookPump::Closed) => wait_delay = HOOK_WAIT_MIN,
+                        Ok(_) => {}
+                        Err(e) => {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            return Err(NucleusError::HookError(format!(
+                                "Failed to read {} hook {} output: {}",
+                                phase, hook.path, e
+                            )));
+                        }
+                    }
                 }
                 Err(e) => {
                     return Err(NucleusError::HookError(format!(
@@ -3005,6 +3156,7 @@ mod tests {
             &hook,
             &serde_json::to_string(&state).unwrap(),
             "createRuntime",
+            HookNamespace::Runtime,
         );
         busy_handle.join().unwrap();
         result.unwrap();
@@ -3033,12 +3185,83 @@ mod tests {
             .contains("exited with status"));
     }
 
+    // The hook bodies below use shell builtins only: hooks run with an empty
+    // environment, so nothing guarantees `sleep` or `head` is on their PATH.
+
     #[test]
     fn test_oci_hook_timeout_kills_and_reaps_child() {
-        let mut hook = bash_hook("sleep 30");
-        hook.timeout = Some(0);
-        let err = OciHooks::execute_hook(&hook, "{}", "test").unwrap_err();
-        assert!(err.to_string().contains("timed out after 0s"));
+        let mut hook = bash_hook("echo $$ >&2; while :; do :; done");
+        hook.timeout = Some(1);
+        let err = OciHooks::execute_hook(&hook, "{}", "test")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("timed out after 1s"), "{err}");
+
+        // The hook reported its pid on stderr. Signal 0 still reaches a
+        // zombie, so "no such process" means it was killed and reaped.
+        let pid: libc::pid_t = err
+            .rsplit_once("(stderr: ")
+            .and_then(|(_, rest)| rest.trim_end_matches(')').parse().ok())
+            .unwrap_or_else(|| panic!("no hook pid in {err:?}"));
+        assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH)
+        );
+    }
+
+    #[test]
+    fn test_oci_hook_output_beyond_pipe_buffer_does_not_stall() {
+        // 200 kB on each stream is more than a pipe holds. Unread, the hook
+        // would block on the write until its timeout.
+        let hook =
+            bash_hook("printf 'boom%200000s' '' >&2; printf '%200000s' ''; echo done >&2; exit 3");
+        let start = std::time::Instant::now();
+        let err = OciHooks::execute_hook(&hook, "{}", "test")
+            .unwrap_err()
+            .to_string();
+        let head: String = err.chars().take(200).collect();
+        assert!(err.contains("exited with status"), "{head}");
+        assert!(err.contains("(stderr: boom"), "{head}");
+        assert!(err.len() < HOOK_STDERR_LIMIT + 1024, "stderr is capped");
+        assert!(start.elapsed() < std::time::Duration::from_secs(4));
+    }
+
+    #[test]
+    fn hook_output_collection_does_not_wait_for_descendants() {
+        // The background subshell inherits stdout and stderr and outlives its
+        // parent by three seconds; reading to end of file would wait for it.
+        // Spawned directly because a hook's process limit can forbid the fork.
+        use std::process::Stdio;
+        let mut child = std::process::Command::new(find_bash())
+            .args([
+                "-c",
+                "( SECONDS=0; while (( SECONDS < 3 )); do :; done ) & echo boom >&2; exit 7",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut output = HookOutput::take(&mut child);
+        assert_eq!(child.wait().unwrap().code(), Some(7));
+
+        let start = std::time::Instant::now();
+        assert_eq!(output.stderr_so_far().trim(), "boom");
+        assert!(output.is_open(), "the descendant still holds the pipes");
+        assert!(start.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[test]
+    fn test_container_namespace_hook_reports_stderr_after_exit() {
+        // Container-namespace hooks are not drained while running; their
+        // stderr is still read once they exit.
+        let hook = bash_hook("echo boom >&2; exit 4");
+        let executable = OciHooks::validate_hook(&hook, "test", HookNamespace::Runtime).unwrap();
+        let err = OciHooks::spawn_hook(&executable, &hook, "{}", "test", HookNamespace::Container)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("(stderr: boom)"), "{err}");
     }
 
     #[test]
