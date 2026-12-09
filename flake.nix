@@ -275,15 +275,12 @@
         crateVersion = (lib.importTOML ./Cargo.toml).package.version;
 
         # These tests need host semantics the Nix build sandbox withholds: its
-        # seccomp filter rejects setuid/setgid chmod, and /nix is not root-owned
-        # there, so hook trust checks refuse the interpreter. CI runs them.
+        # seccomp filter rejects setuid/setgid chmod. CI runs them. Hook tests
+        # that need a trusted /nix (it is not root-owned in the sandbox) skip
+        # themselves when NUCLEUS_TEST_NIX_SANDBOX is set, so they are not
+        # listed here.
         sandboxIncompatibleTests = [
           "filesystem::workspace::tests::workspace_copy_strips_setid_from_files_and_directories"
-          "oci::tests::hook_receives_state_with_unprivileged_credentials"
-          "oci::tests::test_oci_hook_nonzero_exit_is_error"
-          "oci::tests::test_oci_hooks_best_effort_continues_on_failure"
-          "oci::tests::prepared_hook_rejects_replaced_executable"
-          "oci::tests::prepared_runtime_hook_runs_after_entering_user_namespace"
         ];
         sandboxNextestFilter =
           "-E 'not (" + lib.concatMapStringsSep " | " (test: "test(=${test})") sandboxIncompatibleTests + ")'";
@@ -409,6 +406,7 @@
             inherit cargoArtifacts;
             nativeCheckInputs = gvisorRuntimePkgs;
             cargoNextestExtraArgs = sandboxNextestFilter;
+            NUCLEUS_TEST_NIX_SANDBOX = "1";
             partitions = 1;
             partitionType = "count";
           });

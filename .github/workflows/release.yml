@@ -4,9 +4,21 @@ on:
   release:
     types:
       - published
+  # Rebuild and upload the assets of a release that exists already. CI then
+  # runs on the branch the workflow is started from; the assets are built from
+  # the tag.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the published release, such as v0.8.0
+        required: true
+        type: string
 
 permissions:
   contents: read
+
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
 
 jobs:
   ci:
@@ -18,13 +30,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Install Rust toolchain
         run: rustup show active-toolchain
 
       - name: Validate release tag
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
           RUSTC_WRAPPER: ""
         run: |
           crate_version="$(cargo metadata --format-version 1 --no-deps | jq -r '.packages[] | select(.name == "nucleus-container") | .version')"
@@ -51,6 +64,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Install Rust toolchain
         run: rustup target add ${{ matrix.target }}
@@ -78,4 +93,4 @@ jobs:
       - name: Upload release asset
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "nucleus-${{ matrix.target }}.tar.gz" --clobber
+        run: gh release upload "$RELEASE_TAG" "nucleus-${{ matrix.target }}.tar.gz" --clobber
