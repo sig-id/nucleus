@@ -126,7 +126,7 @@ jobs:
       - name: Run cargo deny
         env:
           RUSTC_WRAPPER: ""
-        run: cargo deny check advisories bans sources
+        run: cargo deny check advisories bans licenses sources
 
   nix-package:
     runs-on: ubuntu-latest
