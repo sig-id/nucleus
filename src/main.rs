@@ -32,6 +32,7 @@ use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::OnceLock;
 use tracing::info;
 
 const SAFE_PRIVILEGED_HELPER_PATH: &str =
@@ -594,8 +595,21 @@ fn exit_code_from_i32(code: i32) -> ExitCode {
         .unwrap_or(ExitCode::FAILURE)
 }
 
+/// `--version` output, in the runc/crun layout that OCI tooling parses:
+/// the binary's version first, then the runtime-spec version it implements.
+fn long_version() -> &'static str {
+    static LONG_VERSION: OnceLock<String> = OnceLock::new();
+    LONG_VERSION.get_or_init(|| {
+        format!(
+            "{}\nspec: {}",
+            env!("CARGO_PKG_VERSION"),
+            nucleus::oci::OCI_SPEC_VERSION
+        )
+    })
+}
+
 #[derive(Parser, Debug)]
-#[command(name = "nucleus")]
+#[command(name = "nucleus", version, long_version = long_version())]
 #[command(about = "Extremely lightweight Docker alternative for agents", long_about = None)]
 struct Cli {
     /// Root directory for state storage (overrides default)
@@ -3551,7 +3565,24 @@ fn try_main() -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::Mutex;
+
+    #[test]
+    fn test_version_flags_report_binary_and_oci_spec_versions() {
+        use clap::CommandFactory;
+
+        let cmd = Cli::command();
+        let short = cmd.render_version();
+        let long = cmd.render_long_version();
+        let pkg = env!("CARGO_PKG_VERSION");
+        assert_eq!(short, format!("nucleus {pkg}\n"));
+        // First line matches -V so tools that read only line one still work;
+        // the spec line follows the runc/crun layout.
+        assert_eq!(
+            long,
+            format!("nucleus {pkg}\nspec: {}\n", nucleus::oci::OCI_SPEC_VERSION)
+        );
+    }
 
     fn env_lock() -> &'static Mutex<()> {
         static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
