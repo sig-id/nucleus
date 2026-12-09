@@ -202,6 +202,9 @@ impl Container {
             };
             let offset = oci_config.mounts.len();
             let sources = crate::filesystem::RootfsSources::load(&rootfs_path)?;
+            if let Some(etc) = sources.open_subdir("etc")? {
+                crate::network::hosts::require_places(&etc, &self.config)?;
+            }
             oci_config = oci_config.with_rootfs_sources(&sources)?;
             if !crate::filesystem::is_immediate_nix_store_object_path(&rootfs_path) {
                 stage_bind_sources(
@@ -277,6 +280,14 @@ impl Container {
                 },
             )?;
         }
+
+        // Host entries: the container resolves those names, and no other. The
+        // files are the runtime's own, written in its private artifact
+        // directory, and no volume may lie under /etc.
+        oci_config = oci_config.with_etc_files(&crate::network::hosts::stage_host_entries(
+            &artifact_dir,
+            &self.config,
+        )?);
 
         if let Some(context_dir) = &self.config.context_dir {
             if matches!(

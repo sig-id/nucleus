@@ -1632,6 +1632,17 @@ impl OciConfig {
         Ok(self)
     }
 
+    /// Bind runtime-written files read-only over their places under `/etc`.
+    /// Pushed after the root file system's mounts, so they lie over its `/etc`.
+    pub(crate) fn with_etc_files(mut self, files: &[(&str, PathBuf)]) -> Self {
+        for (name, source) in files {
+            let mut mount = Self::readonly_bind_mount(format!("/etc/{name}"), source.clone());
+            mount.options.push("noexec".to_string());
+            self.mounts.push(mount);
+        }
+        self
+    }
+
     fn readonly_bind_mount(destination: String, source: PathBuf) -> OciMount {
         OciMount {
             destination,
@@ -2288,6 +2299,33 @@ mod tests {
             .unwrap();
 
         assert_eq!(bin_mount.source, real_bin.to_string_lossy());
+    }
+
+    #[test]
+    fn etc_files_are_read_only_noexec_binds_after_the_rootfs_etc() {
+        let temp_dir = TempDir::new().unwrap();
+        let rootfs = temp_dir.path().join("rootfs");
+        fs::create_dir_all(rootfs.join("etc")).unwrap();
+        let staged = temp_dir.path().join("etc-hosts");
+        let config = OciConfig::new(vec!["/bin/true".to_string()], None)
+            .with_rootfs_binds(&rootfs)
+            .unwrap()
+            .with_etc_files(&[("hosts", staged.clone())]);
+        let position = |destination: &str| {
+            config
+                .mounts
+                .iter()
+                .position(|mount| mount.destination == destination)
+                .unwrap()
+        };
+        // runsc mounts in order: the file must land on the rootfs's /etc.
+        assert!(position("/etc") < position("/etc/hosts"));
+        let mount = &config.mounts[position("/etc/hosts")];
+        assert_eq!(mount.source, staged.to_string_lossy());
+        assert_eq!(mount.mount_type, "bind");
+        for option in ["ro", "nosuid", "nodev", "noexec"] {
+            assert!(mount.options.iter().any(|o| o == option), "{option}");
+        }
     }
 
     #[test]
