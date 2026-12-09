@@ -6,7 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- No unreleased changes.
+
+### Fixed
+- Custom seccomp profiles can now name every syscall the built-in filter
+  allows. `statfs`, `fstatfs`, `sched_getparam`, `sched_getscheduler` and the
+  six read-only extended-attribute calls (`getxattr`, `lgetxattr`, `fgetxattr`,
+  `listxattr`, `llistxattr`, `flistxattr`) were allowed by number but unknown
+  by name, so a profile listing them logged "Unknown syscall" and denied them;
+  `ls -l` on a filesystem with ACLs was one way to hit this. The name resolver
+  is now a table, and a test fails if a base-allowed syscall is added without a
+  name (#52).
 
 ## [0.7.0] - 2026-11-20
 

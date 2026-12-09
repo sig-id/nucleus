@@ -1740,470 +1740,483 @@ pub(super) fn syscall_number_for_test(name: &str) -> Option<i64> {
     syscall_name_to_number(name)
 }
 
+/// Every syscall a profile or `--seccomp-allow` can name, with its number on
+/// this architecture. `syscall_name_to_number` reads it, and a unit test
+/// checks that every syscall the built-in filter allows by number is named
+/// here, so the allowlist and the names cannot drift apart.
+const SYSCALL_TABLE: &[(&str, i64)] = &[
+    // File I/O
+    ("read", libc::SYS_read),
+    ("write", libc::SYS_write),
+    #[cfg(target_arch = "x86_64")]
+    ("open", libc::SYS_open),
+    ("openat", libc::SYS_openat),
+    ("close", libc::SYS_close),
+    #[cfg(target_arch = "x86_64")]
+    ("stat", libc::SYS_stat),
+    ("fstat", libc::SYS_fstat),
+    #[cfg(target_arch = "x86_64")]
+    ("lstat", libc::SYS_lstat),
+    ("lseek", libc::SYS_lseek),
+    #[cfg(target_arch = "x86_64")]
+    ("access", libc::SYS_access),
+    ("fcntl", libc::SYS_fcntl),
+    ("readv", libc::SYS_readv),
+    ("writev", libc::SYS_writev),
+    ("preadv", libc::SYS_preadv),
+    ("pwritev", libc::SYS_pwritev),
+    ("preadv2", libc::SYS_preadv2),
+    ("pwritev2", libc::SYS_pwritev2),
+    ("pread64", libc::SYS_pread64),
+    ("pwrite64", libc::SYS_pwrite64),
+    #[cfg(target_arch = "x86_64")]
+    ("readlink", libc::SYS_readlink),
+    ("readlinkat", libc::SYS_readlinkat),
+    ("newfstatat", libc::SYS_newfstatat),
+    ("statx", libc::SYS_statx),
+    ("faccessat", libc::SYS_faccessat),
+    ("faccessat2", libc::SYS_faccessat2),
+    ("dup", libc::SYS_dup),
+    #[cfg(target_arch = "x86_64")]
+    ("dup2", libc::SYS_dup2),
+    ("dup3", libc::SYS_dup3),
+    #[cfg(target_arch = "x86_64")]
+    ("pipe", libc::SYS_pipe),
+    ("pipe2", libc::SYS_pipe2),
+    #[cfg(target_arch = "x86_64")]
+    ("unlink", libc::SYS_unlink),
+    ("unlinkat", libc::SYS_unlinkat),
+    #[cfg(target_arch = "x86_64")]
+    ("rename", libc::SYS_rename),
+    ("renameat", libc::SYS_renameat),
+    ("renameat2", libc::SYS_renameat2),
+    #[cfg(target_arch = "x86_64")]
+    ("link", libc::SYS_link),
+    ("linkat", libc::SYS_linkat),
+    #[cfg(target_arch = "x86_64")]
+    ("symlink", libc::SYS_symlink),
+    ("symlinkat", libc::SYS_symlinkat),
+    #[cfg(target_arch = "x86_64")]
+    ("chmod", libc::SYS_chmod),
+    ("fchmod", libc::SYS_fchmod),
+    ("fchmodat", libc::SYS_fchmodat),
+    ("truncate", libc::SYS_truncate),
+    ("ftruncate", libc::SYS_ftruncate),
+    ("fallocate", libc::SYS_fallocate),
+    #[cfg(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "riscv64"
+    ))]
+    ("fadvise64", SYS_FADVISE64),
+    ("fsync", libc::SYS_fsync),
+    ("fdatasync", libc::SYS_fdatasync),
+    ("statfs", libc::SYS_statfs),
+    ("fstatfs", libc::SYS_fstatfs),
+    ("flock", libc::SYS_flock),
+    #[cfg(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "riscv64"
+    ))]
+    ("sendfile", SYS_SENDFILE),
+    ("copy_file_range", libc::SYS_copy_file_range),
+    ("splice", libc::SYS_splice),
+    ("tee", libc::SYS_tee),
+    ("sync_file_range", libc::SYS_sync_file_range),
+    // Memory
+    ("mmap", libc::SYS_mmap),
+    ("munmap", libc::SYS_munmap),
+    ("mprotect", libc::SYS_mprotect),
+    ("brk", libc::SYS_brk),
+    ("mremap", libc::SYS_mremap),
+    ("madvise", libc::SYS_madvise),
+    ("msync", libc::SYS_msync),
+    ("mlock", libc::SYS_mlock),
+    ("mlock2", libc::SYS_mlock2),
+    ("munlock", libc::SYS_munlock),
+    // SysV IPC
+    ("shmget", libc::SYS_shmget),
+    ("shmat", libc::SYS_shmat),
+    ("shmdt", libc::SYS_shmdt),
+    ("shmctl", libc::SYS_shmctl),
+    ("semget", libc::SYS_semget),
+    ("semop", libc::SYS_semop),
+    ("semctl", libc::SYS_semctl),
+    ("semtimedop", libc::SYS_semtimedop),
+    // Process
+    #[cfg(target_arch = "x86_64")]
+    ("fork", libc::SYS_fork),
+    ("clone", libc::SYS_clone),
+    ("clone3", libc::SYS_clone3),
+    ("execve", libc::SYS_execve),
+    ("execveat", libc::SYS_execveat),
+    ("wait4", libc::SYS_wait4),
+    ("waitid", libc::SYS_waitid),
+    ("exit", libc::SYS_exit),
+    ("exit_group", libc::SYS_exit_group),
+    ("getpid", libc::SYS_getpid),
+    ("gettid", libc::SYS_gettid),
+    ("getuid", libc::SYS_getuid),
+    ("getgid", libc::SYS_getgid),
+    ("geteuid", libc::SYS_geteuid),
+    ("getegid", libc::SYS_getegid),
+    ("getppid", libc::SYS_getppid),
+    #[cfg(target_arch = "x86_64")]
+    ("getpgrp", libc::SYS_getpgrp),
+    ("setsid", libc::SYS_setsid),
+    ("getgroups", libc::SYS_getgroups),
+    // Signals
+    ("rt_sigaction", libc::SYS_rt_sigaction),
+    ("rt_sigprocmask", libc::SYS_rt_sigprocmask),
+    ("rt_sigreturn", libc::SYS_rt_sigreturn),
+    ("rt_sigsuspend", libc::SYS_rt_sigsuspend),
+    ("rt_sigtimedwait", libc::SYS_rt_sigtimedwait),
+    ("rt_sigpending", libc::SYS_rt_sigpending),
+    ("rt_sigqueueinfo", libc::SYS_rt_sigqueueinfo),
+    ("sigaltstack", libc::SYS_sigaltstack),
+    ("restart_syscall", libc::SYS_restart_syscall),
+    ("kill", libc::SYS_kill),
+    ("tgkill", libc::SYS_tgkill),
+    // Time
+    ("clock_gettime", libc::SYS_clock_gettime),
+    ("clock_getres", libc::SYS_clock_getres),
+    ("clock_nanosleep", libc::SYS_clock_nanosleep),
+    ("gettimeofday", libc::SYS_gettimeofday),
+    ("nanosleep", libc::SYS_nanosleep),
+    // Directories
+    ("getcwd", libc::SYS_getcwd),
+    ("chdir", libc::SYS_chdir),
+    ("fchdir", libc::SYS_fchdir),
+    #[cfg(target_arch = "x86_64")]
+    ("mkdir", libc::SYS_mkdir),
+    ("mkdirat", libc::SYS_mkdirat),
+    #[cfg(target_arch = "x86_64")]
+    ("rmdir", libc::SYS_rmdir),
+    #[cfg(target_arch = "x86_64")]
+    ("getdents", libc::SYS_getdents),
+    ("getdents64", libc::SYS_getdents64),
+    // Network
+    ("socket", libc::SYS_socket),
+    ("connect", libc::SYS_connect),
+    ("sendto", libc::SYS_sendto),
+    ("recvfrom", libc::SYS_recvfrom),
+    ("sendmsg", libc::SYS_sendmsg),
+    ("recvmsg", libc::SYS_recvmsg),
+    ("shutdown", libc::SYS_shutdown),
+    ("bind", libc::SYS_bind),
+    ("listen", libc::SYS_listen),
+    ("accept", libc::SYS_accept),
+    ("accept4", libc::SYS_accept4),
+    ("setsockopt", libc::SYS_setsockopt),
+    ("getsockopt", libc::SYS_getsockopt),
+    ("getsockname", libc::SYS_getsockname),
+    ("getpeername", libc::SYS_getpeername),
+    ("socketpair", libc::SYS_socketpair),
+    // Poll/Select
+    #[cfg(target_arch = "x86_64")]
+    ("poll", libc::SYS_poll),
+    ("ppoll", libc::SYS_ppoll),
+    #[cfg(target_arch = "x86_64")]
+    ("select", libc::SYS_select),
+    ("pselect6", libc::SYS_pselect6),
+    #[cfg(target_arch = "x86_64")]
+    ("epoll_create", libc::SYS_epoll_create),
+    ("epoll_create1", libc::SYS_epoll_create1),
+    ("epoll_ctl", libc::SYS_epoll_ctl),
+    #[cfg(target_arch = "x86_64")]
+    ("epoll_wait", libc::SYS_epoll_wait),
+    ("epoll_pwait", libc::SYS_epoll_pwait),
+    #[cfg(target_arch = "x86_64")]
+    ("eventfd", libc::SYS_eventfd),
+    ("eventfd2", libc::SYS_eventfd2),
+    #[cfg(target_arch = "x86_64")]
+    ("signalfd", libc::SYS_signalfd),
+    ("signalfd4", libc::SYS_signalfd4),
+    ("timerfd_create", libc::SYS_timerfd_create),
+    ("timerfd_settime", libc::SYS_timerfd_settime),
+    ("timerfd_gettime", libc::SYS_timerfd_gettime),
+    // Misc
+    ("uname", libc::SYS_uname),
+    ("getrandom", libc::SYS_getrandom),
+    ("futex", libc::SYS_futex),
+    ("set_tid_address", libc::SYS_set_tid_address),
+    ("set_robust_list", libc::SYS_set_robust_list),
+    ("get_robust_list", libc::SYS_get_robust_list),
+    #[cfg(target_arch = "x86_64")]
+    ("arch_prctl", libc::SYS_arch_prctl),
+    ("sysinfo", libc::SYS_sysinfo),
+    ("umask", libc::SYS_umask),
+    #[cfg(target_arch = "x86_64")]
+    ("getrlimit", libc::SYS_getrlimit),
+    ("prlimit64", libc::SYS_prlimit64),
+    ("getrusage", libc::SYS_getrusage),
+    ("times", libc::SYS_times),
+    ("sched_yield", libc::SYS_sched_yield),
+    ("sched_getaffinity", libc::SYS_sched_getaffinity),
+    ("sched_getparam", libc::SYS_sched_getparam),
+    ("sched_getscheduler", libc::SYS_sched_getscheduler),
+    // Extended attributes (read)
+    ("getxattr", libc::SYS_getxattr),
+    ("lgetxattr", libc::SYS_lgetxattr),
+    ("fgetxattr", libc::SYS_fgetxattr),
+    ("listxattr", libc::SYS_listxattr),
+    ("llistxattr", libc::SYS_llistxattr),
+    ("flistxattr", libc::SYS_flistxattr),
+    ("getcpu", libc::SYS_getcpu),
+    ("rseq", libc::SYS_rseq),
+    ("close_range", libc::SYS_close_range),
+    // Ownership
+    ("fchown", libc::SYS_fchown),
+    ("fchownat", libc::SYS_fchownat),
+    #[cfg(target_arch = "x86_64")]
+    ("chown", libc::SYS_chown),
+    #[cfg(target_arch = "x86_64")]
+    ("lchown", libc::SYS_lchown),
+    // io_uring
+    ("io_uring_setup", libc::SYS_io_uring_setup),
+    ("io_uring_enter", libc::SYS_io_uring_enter),
+    ("io_uring_register", libc::SYS_io_uring_register),
+    // Legacy AIO
+    ("io_setup", libc::SYS_io_setup),
+    ("io_destroy", libc::SYS_io_destroy),
+    ("io_submit", libc::SYS_io_submit),
+    ("io_getevents", libc::SYS_io_getevents),
+    ("io_cancel", libc::SYS_io_cancel),
+    // Timers
+    ("setitimer", libc::SYS_setitimer),
+    ("getitimer", libc::SYS_getitimer),
+    // Process groups
+    ("setpgid", libc::SYS_setpgid),
+    ("getpgid", libc::SYS_getpgid),
+    ("memfd_create", libc::SYS_memfd_create),
+    ("ioctl", libc::SYS_ioctl),
+    ("prctl", libc::SYS_prctl),
+    // Landlock
+    ("landlock_create_ruleset", libc::SYS_landlock_create_ruleset),
+    ("landlock_add_rule", libc::SYS_landlock_add_rule),
+    ("landlock_restrict_self", libc::SYS_landlock_restrict_self),
+    // --- Additional syscalls (not in default allowlist, available via --seccomp-allow) ---
+    // Memory
+    ("mincore", libc::SYS_mincore),
+    ("mlockall", libc::SYS_mlockall),
+    ("munlockall", libc::SYS_munlockall),
+    ("mbind", libc::SYS_mbind),
+    ("set_mempolicy", libc::SYS_set_mempolicy),
+    ("get_mempolicy", libc::SYS_get_mempolicy),
+    ("memfd_secret", libc::SYS_memfd_secret),
+    ("membarrier", libc::SYS_membarrier),
+    ("process_madvise", libc::SYS_process_madvise),
+    ("pkey_mprotect", libc::SYS_pkey_mprotect),
+    ("pkey_alloc", libc::SYS_pkey_alloc),
+    ("pkey_free", libc::SYS_pkey_free),
+    ("mseal", libc::SYS_mseal),
+    ("map_shadow_stack", 453),
+    ("remap_file_pages", libc::SYS_remap_file_pages),
+    ("set_mempolicy_home_node", libc::SYS_set_mempolicy_home_node),
+    ("cachestat", 451),
+    // Process
+    #[cfg(target_arch = "x86_64")]
+    ("vfork", libc::SYS_vfork),
+    #[cfg(target_arch = "x86_64")]
+    ("pause", libc::SYS_pause),
+    #[cfg(target_arch = "x86_64")]
+    ("alarm", libc::SYS_alarm),
+    ("tkill", libc::SYS_tkill),
+    ("ptrace", libc::SYS_ptrace),
+    ("process_vm_readv", libc::SYS_process_vm_readv),
+    ("process_vm_writev", libc::SYS_process_vm_writev),
+    ("process_mrelease", libc::SYS_process_mrelease),
+    ("kcmp", libc::SYS_kcmp),
+    ("unshare", libc::SYS_unshare),
+    ("setns", libc::SYS_setns),
+    ("pidfd_open", libc::SYS_pidfd_open),
+    ("pidfd_send_signal", libc::SYS_pidfd_send_signal),
+    ("pidfd_getfd", libc::SYS_pidfd_getfd),
+    // UID/GID
+    ("setuid", libc::SYS_setuid),
+    ("setgid", libc::SYS_setgid),
+    ("setreuid", libc::SYS_setreuid),
+    ("setregid", libc::SYS_setregid),
+    ("setresuid", libc::SYS_setresuid),
+    ("getresuid", libc::SYS_getresuid),
+    ("setresgid", libc::SYS_setresgid),
+    ("getresgid", libc::SYS_getresgid),
+    ("setfsuid", libc::SYS_setfsuid),
+    ("setfsgid", libc::SYS_setfsgid),
+    ("setgroups", libc::SYS_setgroups),
+    ("getsid", libc::SYS_getsid),
+    // Capabilities
+    ("capget", libc::SYS_capget),
+    ("capset", libc::SYS_capset),
+    // Signals
+    ("rt_tgsigqueueinfo", libc::SYS_rt_tgsigqueueinfo),
+    // SysV message queues
+    ("msgget", libc::SYS_msgget),
+    ("msgsnd", libc::SYS_msgsnd),
+    ("msgrcv", libc::SYS_msgrcv),
+    ("msgctl", libc::SYS_msgctl),
+    // Timers
+    ("timer_create", libc::SYS_timer_create),
+    ("timer_settime", libc::SYS_timer_settime),
+    ("timer_gettime", libc::SYS_timer_gettime),
+    ("timer_getoverrun", libc::SYS_timer_getoverrun),
+    ("timer_delete", libc::SYS_timer_delete),
+    ("clock_settime", libc::SYS_clock_settime),
+    ("clock_adjtime", libc::SYS_clock_adjtime),
+    #[cfg(target_arch = "x86_64")]
+    ("time", libc::SYS_time),
+    // File I/O (non-default)
+    #[cfg(target_arch = "x86_64")]
+    ("creat", libc::SYS_creat),
+    ("readahead", libc::SYS_readahead),
+    ("sync", libc::SYS_sync),
+    ("syncfs", libc::SYS_syncfs),
+    ("vmsplice", libc::SYS_vmsplice),
+    ("utimensat", libc::SYS_utimensat),
+    #[cfg(target_arch = "x86_64")]
+    ("utimes", libc::SYS_utimes),
+    #[cfg(target_arch = "x86_64")]
+    ("utime", libc::SYS_utime),
+    #[cfg(target_arch = "x86_64")]
+    ("futimesat", libc::SYS_futimesat),
+    ("openat2", libc::SYS_openat2),
+    ("name_to_handle_at", libc::SYS_name_to_handle_at),
+    ("open_by_handle_at", libc::SYS_open_by_handle_at),
+    ("fchmodat2", SYS_FCHMODAT2),
+    ("statmount", 457),
+    ("listmount", 458),
+    // Extended attributes (write)
+    ("setxattr", libc::SYS_setxattr),
+    ("lsetxattr", libc::SYS_lsetxattr),
+    ("fsetxattr", libc::SYS_fsetxattr),
+    ("removexattr", libc::SYS_removexattr),
+    ("lremovexattr", libc::SYS_lremovexattr),
+    ("fremovexattr", libc::SYS_fremovexattr),
+    ("setxattrat", 463),
+    ("getxattrat", 464),
+    ("listxattrat", 465),
+    ("removexattrat", 466),
+    // Network (non-default)
+    ("recvmmsg", libc::SYS_recvmmsg),
+    ("sendmmsg", libc::SYS_sendmmsg),
+    // Inotify
+    #[cfg(target_arch = "x86_64")]
+    ("inotify_init", libc::SYS_inotify_init),
+    ("inotify_init1", libc::SYS_inotify_init1),
+    ("inotify_add_watch", libc::SYS_inotify_add_watch),
+    ("inotify_rm_watch", libc::SYS_inotify_rm_watch),
+    // Fanotify
+    ("fanotify_init", libc::SYS_fanotify_init),
+    ("fanotify_mark", libc::SYS_fanotify_mark),
+    // Epoll (non-default)
+    ("epoll_pwait2", libc::SYS_epoll_pwait2),
+    // Scheduling (non-default)
+    ("sched_setparam", libc::SYS_sched_setparam),
+    ("sched_setscheduler", libc::SYS_sched_setscheduler),
+    ("sched_get_priority_max", libc::SYS_sched_get_priority_max),
+    ("sched_get_priority_min", libc::SYS_sched_get_priority_min),
+    ("sched_rr_get_interval", libc::SYS_sched_rr_get_interval),
+    ("sched_setattr", libc::SYS_sched_setattr),
+    ("sched_getattr", libc::SYS_sched_getattr),
+    ("sched_setaffinity", libc::SYS_sched_setaffinity),
+    // Resource limits
+    #[cfg(target_arch = "x86_64")]
+    ("setrlimit", libc::SYS_setrlimit),
+    ("getpriority", libc::SYS_getpriority),
+    ("setpriority", libc::SYS_setpriority),
+    ("ioprio_set", libc::SYS_ioprio_set),
+    ("ioprio_get", libc::SYS_ioprio_get),
+    // Futex (non-default)
+    ("futex_waitv", libc::SYS_futex_waitv),
+    ("futex_wake", 454),
+    ("futex_wait", 455),
+    ("futex_requeue", 456),
+    // Kernel modules
+    ("init_module", libc::SYS_init_module),
+    ("finit_module", libc::SYS_finit_module),
+    ("delete_module", libc::SYS_delete_module),
+    // eBPF and performance
+    ("bpf", libc::SYS_bpf),
+    ("perf_event_open", libc::SYS_perf_event_open),
+    // Seccomp
+    ("seccomp", libc::SYS_seccomp),
+    // Userfaultfd
+    ("userfaultfd", libc::SYS_userfaultfd),
+    // Mount (non-default)
+    ("mount", libc::SYS_mount),
+    ("umount2", libc::SYS_umount2),
+    ("pivot_root", libc::SYS_pivot_root),
+    ("mount_setattr", libc::SYS_mount_setattr),
+    ("open_tree", libc::SYS_open_tree),
+    ("open_tree_attr", 467),
+    ("move_mount", libc::SYS_move_mount),
+    ("fsopen", libc::SYS_fsopen),
+    ("fsconfig", libc::SYS_fsconfig),
+    ("fsmount", libc::SYS_fsmount),
+    ("fspick", libc::SYS_fspick),
+    // Misc (non-default)
+    ("syslog", libc::SYS_syslog),
+    ("reboot", libc::SYS_reboot),
+    ("swapon", libc::SYS_swapon),
+    ("swapoff", libc::SYS_swapoff),
+    ("chroot", libc::SYS_chroot),
+    ("acct", libc::SYS_acct),
+    ("settimeofday", libc::SYS_settimeofday),
+    ("sethostname", libc::SYS_sethostname),
+    ("setdomainname", libc::SYS_setdomainname),
+    ("adjtimex", libc::SYS_adjtimex),
+    #[cfg(target_arch = "x86_64")]
+    ("modify_ldt", libc::SYS_modify_ldt),
+    #[cfg(target_arch = "x86_64")]
+    ("iopl", libc::SYS_iopl),
+    #[cfg(target_arch = "x86_64")]
+    ("ioperm", libc::SYS_ioperm),
+    ("quotactl", libc::SYS_quotactl),
+    ("quotactl_fd", libc::SYS_quotactl_fd),
+    ("personality", libc::SYS_personality),
+    ("vhangup", libc::SYS_vhangup),
+    #[cfg(target_arch = "x86_64")]
+    ("ustat", libc::SYS_ustat),
+    #[cfg(target_arch = "x86_64")]
+    ("sysfs", libc::SYS_sysfs),
+    // mknod does not exist on the generic syscall table used by
+    // aarch64 and riscv64; those targets only have mknodat.
+    #[cfg(target_arch = "x86_64")]
+    ("mknod", libc::SYS_mknod),
+    ("mknodat", libc::SYS_mknodat),
+    ("migrate_pages", libc::SYS_migrate_pages),
+    ("move_pages", libc::SYS_move_pages),
+    #[cfg(target_arch = "x86_64")]
+    ("kexec_load", libc::SYS_kexec_load),
+    ("kexec_file_load", libc::SYS_kexec_file_load),
+    // POSIX message queues
+    ("mq_open", libc::SYS_mq_open),
+    ("mq_unlink", libc::SYS_mq_unlink),
+    ("mq_timedsend", libc::SYS_mq_timedsend),
+    ("mq_timedreceive", libc::SYS_mq_timedreceive),
+    ("mq_notify", libc::SYS_mq_notify),
+    ("mq_getsetattr", libc::SYS_mq_getsetattr),
+    // Keyring
+    ("add_key", libc::SYS_add_key),
+    ("request_key", libc::SYS_request_key),
+    ("keyctl", libc::SYS_keyctl),
+    // IO pgetevents
+    ("io_pgetevents", 333),
+    // LSM
+    ("lsm_get_self_attr", 459),
+    ("lsm_set_self_attr", 460),
+    ("lsm_list_modules", 461),
+    #[cfg(target_arch = "x86_64")]
+    ("lookup_dcookie", libc::SYS_lookup_dcookie),
+    ("uretprobe", 335),
+];
+
 fn syscall_name_to_number(name: &str) -> Option<i64> {
-    match name {
-        // File I/O
-        "read" => Some(libc::SYS_read),
-        "write" => Some(libc::SYS_write),
-        #[cfg(target_arch = "x86_64")]
-        "open" => Some(libc::SYS_open),
-        "openat" => Some(libc::SYS_openat),
-        "close" => Some(libc::SYS_close),
-        #[cfg(target_arch = "x86_64")]
-        "stat" => Some(libc::SYS_stat),
-        "fstat" => Some(libc::SYS_fstat),
-        #[cfg(target_arch = "x86_64")]
-        "lstat" => Some(libc::SYS_lstat),
-        "lseek" => Some(libc::SYS_lseek),
-        #[cfg(target_arch = "x86_64")]
-        "access" => Some(libc::SYS_access),
-        "fcntl" => Some(libc::SYS_fcntl),
-        "readv" => Some(libc::SYS_readv),
-        "writev" => Some(libc::SYS_writev),
-        "preadv" => Some(libc::SYS_preadv),
-        "pwritev" => Some(libc::SYS_pwritev),
-        "preadv2" => Some(libc::SYS_preadv2),
-        "pwritev2" => Some(libc::SYS_pwritev2),
-        "pread64" => Some(libc::SYS_pread64),
-        "pwrite64" => Some(libc::SYS_pwrite64),
-        #[cfg(target_arch = "x86_64")]
-        "readlink" => Some(libc::SYS_readlink),
-        "readlinkat" => Some(libc::SYS_readlinkat),
-        "newfstatat" => Some(libc::SYS_newfstatat),
-        "statx" => Some(libc::SYS_statx),
-        "faccessat" => Some(libc::SYS_faccessat),
-        "faccessat2" => Some(libc::SYS_faccessat2),
-        "dup" => Some(libc::SYS_dup),
-        #[cfg(target_arch = "x86_64")]
-        "dup2" => Some(libc::SYS_dup2),
-        "dup3" => Some(libc::SYS_dup3),
-        #[cfg(target_arch = "x86_64")]
-        "pipe" => Some(libc::SYS_pipe),
-        "pipe2" => Some(libc::SYS_pipe2),
-        #[cfg(target_arch = "x86_64")]
-        "unlink" => Some(libc::SYS_unlink),
-        "unlinkat" => Some(libc::SYS_unlinkat),
-        #[cfg(target_arch = "x86_64")]
-        "rename" => Some(libc::SYS_rename),
-        "renameat" => Some(libc::SYS_renameat),
-        "renameat2" => Some(libc::SYS_renameat2),
-        #[cfg(target_arch = "x86_64")]
-        "link" => Some(libc::SYS_link),
-        "linkat" => Some(libc::SYS_linkat),
-        #[cfg(target_arch = "x86_64")]
-        "symlink" => Some(libc::SYS_symlink),
-        "symlinkat" => Some(libc::SYS_symlinkat),
-        #[cfg(target_arch = "x86_64")]
-        "chmod" => Some(libc::SYS_chmod),
-        "fchmod" => Some(libc::SYS_fchmod),
-        "fchmodat" => Some(libc::SYS_fchmodat),
-        "truncate" => Some(libc::SYS_truncate),
-        "ftruncate" => Some(libc::SYS_ftruncate),
-        "fallocate" => Some(libc::SYS_fallocate),
-        #[cfg(any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "riscv64"
-        ))]
-        "fadvise64" => Some(SYS_FADVISE64),
-        "fsync" => Some(libc::SYS_fsync),
-        "fdatasync" => Some(libc::SYS_fdatasync),
-        "statfs" => Some(libc::SYS_statfs),
-        "fstatfs" => Some(libc::SYS_fstatfs),
-        "flock" => Some(libc::SYS_flock),
-        #[cfg(any(
-            target_arch = "x86_64",
-            target_arch = "aarch64",
-            target_arch = "riscv64"
-        ))]
-        "sendfile" => Some(SYS_SENDFILE),
-        "copy_file_range" => Some(libc::SYS_copy_file_range),
-        "splice" => Some(libc::SYS_splice),
-        "tee" => Some(libc::SYS_tee),
-        "sync_file_range" => Some(libc::SYS_sync_file_range),
-        // Memory
-        "mmap" => Some(libc::SYS_mmap),
-        "munmap" => Some(libc::SYS_munmap),
-        "mprotect" => Some(libc::SYS_mprotect),
-        "brk" => Some(libc::SYS_brk),
-        "mremap" => Some(libc::SYS_mremap),
-        "madvise" => Some(libc::SYS_madvise),
-        "msync" => Some(libc::SYS_msync),
-        "mlock" => Some(libc::SYS_mlock),
-        "mlock2" => Some(libc::SYS_mlock2),
-        "munlock" => Some(libc::SYS_munlock),
-        // SysV IPC
-        "shmget" => Some(libc::SYS_shmget),
-        "shmat" => Some(libc::SYS_shmat),
-        "shmdt" => Some(libc::SYS_shmdt),
-        "shmctl" => Some(libc::SYS_shmctl),
-        "semget" => Some(libc::SYS_semget),
-        "semop" => Some(libc::SYS_semop),
-        "semctl" => Some(libc::SYS_semctl),
-        "semtimedop" => Some(libc::SYS_semtimedop),
-        // Process
-        #[cfg(target_arch = "x86_64")]
-        "fork" => Some(libc::SYS_fork),
-        "clone" => Some(libc::SYS_clone),
-        "clone3" => Some(libc::SYS_clone3),
-        "execve" => Some(libc::SYS_execve),
-        "execveat" => Some(libc::SYS_execveat),
-        "wait4" => Some(libc::SYS_wait4),
-        "waitid" => Some(libc::SYS_waitid),
-        "exit" => Some(libc::SYS_exit),
-        "exit_group" => Some(libc::SYS_exit_group),
-        "getpid" => Some(libc::SYS_getpid),
-        "gettid" => Some(libc::SYS_gettid),
-        "getuid" => Some(libc::SYS_getuid),
-        "getgid" => Some(libc::SYS_getgid),
-        "geteuid" => Some(libc::SYS_geteuid),
-        "getegid" => Some(libc::SYS_getegid),
-        "getppid" => Some(libc::SYS_getppid),
-        #[cfg(target_arch = "x86_64")]
-        "getpgrp" => Some(libc::SYS_getpgrp),
-        "setsid" => Some(libc::SYS_setsid),
-        "getgroups" => Some(libc::SYS_getgroups),
-        // Signals
-        "rt_sigaction" => Some(libc::SYS_rt_sigaction),
-        "rt_sigprocmask" => Some(libc::SYS_rt_sigprocmask),
-        "rt_sigreturn" => Some(libc::SYS_rt_sigreturn),
-        "rt_sigsuspend" => Some(libc::SYS_rt_sigsuspend),
-        "rt_sigtimedwait" => Some(libc::SYS_rt_sigtimedwait),
-        "rt_sigpending" => Some(libc::SYS_rt_sigpending),
-        "rt_sigqueueinfo" => Some(libc::SYS_rt_sigqueueinfo),
-        "sigaltstack" => Some(libc::SYS_sigaltstack),
-        "restart_syscall" => Some(libc::SYS_restart_syscall),
-        "kill" => Some(libc::SYS_kill),
-        "tgkill" => Some(libc::SYS_tgkill),
-        // Time
-        "clock_gettime" => Some(libc::SYS_clock_gettime),
-        "clock_getres" => Some(libc::SYS_clock_getres),
-        "clock_nanosleep" => Some(libc::SYS_clock_nanosleep),
-        "gettimeofday" => Some(libc::SYS_gettimeofday),
-        "nanosleep" => Some(libc::SYS_nanosleep),
-        // Directories
-        "getcwd" => Some(libc::SYS_getcwd),
-        "chdir" => Some(libc::SYS_chdir),
-        "fchdir" => Some(libc::SYS_fchdir),
-        #[cfg(target_arch = "x86_64")]
-        "mkdir" => Some(libc::SYS_mkdir),
-        "mkdirat" => Some(libc::SYS_mkdirat),
-        #[cfg(target_arch = "x86_64")]
-        "rmdir" => Some(libc::SYS_rmdir),
-        #[cfg(target_arch = "x86_64")]
-        "getdents" => Some(libc::SYS_getdents),
-        "getdents64" => Some(libc::SYS_getdents64),
-        // Network
-        "socket" => Some(libc::SYS_socket),
-        "connect" => Some(libc::SYS_connect),
-        "sendto" => Some(libc::SYS_sendto),
-        "recvfrom" => Some(libc::SYS_recvfrom),
-        "sendmsg" => Some(libc::SYS_sendmsg),
-        "recvmsg" => Some(libc::SYS_recvmsg),
-        "shutdown" => Some(libc::SYS_shutdown),
-        "bind" => Some(libc::SYS_bind),
-        "listen" => Some(libc::SYS_listen),
-        "accept" => Some(libc::SYS_accept),
-        "accept4" => Some(libc::SYS_accept4),
-        "setsockopt" => Some(libc::SYS_setsockopt),
-        "getsockopt" => Some(libc::SYS_getsockopt),
-        "getsockname" => Some(libc::SYS_getsockname),
-        "getpeername" => Some(libc::SYS_getpeername),
-        "socketpair" => Some(libc::SYS_socketpair),
-        // Poll/Select
-        #[cfg(target_arch = "x86_64")]
-        "poll" => Some(libc::SYS_poll),
-        "ppoll" => Some(libc::SYS_ppoll),
-        #[cfg(target_arch = "x86_64")]
-        "select" => Some(libc::SYS_select),
-        "pselect6" => Some(libc::SYS_pselect6),
-        #[cfg(target_arch = "x86_64")]
-        "epoll_create" => Some(libc::SYS_epoll_create),
-        "epoll_create1" => Some(libc::SYS_epoll_create1),
-        "epoll_ctl" => Some(libc::SYS_epoll_ctl),
-        #[cfg(target_arch = "x86_64")]
-        "epoll_wait" => Some(libc::SYS_epoll_wait),
-        "epoll_pwait" => Some(libc::SYS_epoll_pwait),
-        #[cfg(target_arch = "x86_64")]
-        "eventfd" => Some(libc::SYS_eventfd),
-        "eventfd2" => Some(libc::SYS_eventfd2),
-        #[cfg(target_arch = "x86_64")]
-        "signalfd" => Some(libc::SYS_signalfd),
-        "signalfd4" => Some(libc::SYS_signalfd4),
-        "timerfd_create" => Some(libc::SYS_timerfd_create),
-        "timerfd_settime" => Some(libc::SYS_timerfd_settime),
-        "timerfd_gettime" => Some(libc::SYS_timerfd_gettime),
-        // Misc
-        "uname" => Some(libc::SYS_uname),
-        "getrandom" => Some(libc::SYS_getrandom),
-        "futex" => Some(libc::SYS_futex),
-        "set_tid_address" => Some(libc::SYS_set_tid_address),
-        "set_robust_list" => Some(libc::SYS_set_robust_list),
-        "get_robust_list" => Some(libc::SYS_get_robust_list),
-        #[cfg(target_arch = "x86_64")]
-        "arch_prctl" => Some(libc::SYS_arch_prctl),
-        "sysinfo" => Some(libc::SYS_sysinfo),
-        "umask" => Some(libc::SYS_umask),
-        #[cfg(target_arch = "x86_64")]
-        "getrlimit" => Some(libc::SYS_getrlimit),
-        "prlimit64" => Some(libc::SYS_prlimit64),
-        "getrusage" => Some(libc::SYS_getrusage),
-        "times" => Some(libc::SYS_times),
-        "sched_yield" => Some(libc::SYS_sched_yield),
-        "sched_getaffinity" => Some(libc::SYS_sched_getaffinity),
-        "sched_getparam" => Some(libc::SYS_sched_getparam),
-        "sched_getscheduler" => Some(libc::SYS_sched_getscheduler),
-        "llistxattr" => Some(libc::SYS_llistxattr),
-        "lgetxattr" => Some(libc::SYS_lgetxattr),
-        "getcpu" => Some(libc::SYS_getcpu),
-        "rseq" => Some(libc::SYS_rseq),
-        "close_range" => Some(libc::SYS_close_range),
-        // Ownership
-        "fchown" => Some(libc::SYS_fchown),
-        "fchownat" => Some(libc::SYS_fchownat),
-        #[cfg(target_arch = "x86_64")]
-        "chown" => Some(libc::SYS_chown),
-        #[cfg(target_arch = "x86_64")]
-        "lchown" => Some(libc::SYS_lchown),
-        // io_uring
-        "io_uring_setup" => Some(libc::SYS_io_uring_setup),
-        "io_uring_enter" => Some(libc::SYS_io_uring_enter),
-        "io_uring_register" => Some(libc::SYS_io_uring_register),
-        // Legacy AIO
-        "io_setup" => Some(libc::SYS_io_setup),
-        "io_destroy" => Some(libc::SYS_io_destroy),
-        "io_submit" => Some(libc::SYS_io_submit),
-        "io_getevents" => Some(libc::SYS_io_getevents),
-        "io_cancel" => Some(libc::SYS_io_cancel),
-        // Timers
-        "setitimer" => Some(libc::SYS_setitimer),
-        "getitimer" => Some(libc::SYS_getitimer),
-        // Process groups
-        "setpgid" => Some(libc::SYS_setpgid),
-        "getpgid" => Some(libc::SYS_getpgid),
-        "memfd_create" => Some(libc::SYS_memfd_create),
-        "ioctl" => Some(libc::SYS_ioctl),
-        "prctl" => Some(libc::SYS_prctl),
-        // Landlock
-        "landlock_create_ruleset" => Some(libc::SYS_landlock_create_ruleset),
-        "landlock_add_rule" => Some(libc::SYS_landlock_add_rule),
-        "landlock_restrict_self" => Some(libc::SYS_landlock_restrict_self),
-        // --- Additional syscalls (not in default allowlist, available via --seccomp-allow) ---
-        // Memory
-        "mincore" => Some(libc::SYS_mincore),
-        "mlockall" => Some(libc::SYS_mlockall),
-        "munlockall" => Some(libc::SYS_munlockall),
-        "mbind" => Some(libc::SYS_mbind),
-        "set_mempolicy" => Some(libc::SYS_set_mempolicy),
-        "get_mempolicy" => Some(libc::SYS_get_mempolicy),
-        "memfd_secret" => Some(libc::SYS_memfd_secret),
-        "membarrier" => Some(libc::SYS_membarrier),
-        "process_madvise" => Some(libc::SYS_process_madvise),
-        "pkey_mprotect" => Some(libc::SYS_pkey_mprotect),
-        "pkey_alloc" => Some(libc::SYS_pkey_alloc),
-        "pkey_free" => Some(libc::SYS_pkey_free),
-        "mseal" => Some(libc::SYS_mseal),
-        "map_shadow_stack" => Some(453),
-        "remap_file_pages" => Some(libc::SYS_remap_file_pages),
-        "set_mempolicy_home_node" => Some(libc::SYS_set_mempolicy_home_node),
-        "cachestat" => Some(451),
-        // Process
-        #[cfg(target_arch = "x86_64")]
-        "vfork" => Some(libc::SYS_vfork),
-        #[cfg(target_arch = "x86_64")]
-        "pause" => Some(libc::SYS_pause),
-        #[cfg(target_arch = "x86_64")]
-        "alarm" => Some(libc::SYS_alarm),
-        "tkill" => Some(libc::SYS_tkill),
-        "ptrace" => Some(libc::SYS_ptrace),
-        "process_vm_readv" => Some(libc::SYS_process_vm_readv),
-        "process_vm_writev" => Some(libc::SYS_process_vm_writev),
-        "process_mrelease" => Some(libc::SYS_process_mrelease),
-        "kcmp" => Some(libc::SYS_kcmp),
-        "unshare" => Some(libc::SYS_unshare),
-        "setns" => Some(libc::SYS_setns),
-        "pidfd_open" => Some(libc::SYS_pidfd_open),
-        "pidfd_send_signal" => Some(libc::SYS_pidfd_send_signal),
-        "pidfd_getfd" => Some(libc::SYS_pidfd_getfd),
-        // UID/GID
-        "setuid" => Some(libc::SYS_setuid),
-        "setgid" => Some(libc::SYS_setgid),
-        "setreuid" => Some(libc::SYS_setreuid),
-        "setregid" => Some(libc::SYS_setregid),
-        "setresuid" => Some(libc::SYS_setresuid),
-        "getresuid" => Some(libc::SYS_getresuid),
-        "setresgid" => Some(libc::SYS_setresgid),
-        "getresgid" => Some(libc::SYS_getresgid),
-        "setfsuid" => Some(libc::SYS_setfsuid),
-        "setfsgid" => Some(libc::SYS_setfsgid),
-        "setgroups" => Some(libc::SYS_setgroups),
-        "getsid" => Some(libc::SYS_getsid),
-        // Capabilities
-        "capget" => Some(libc::SYS_capget),
-        "capset" => Some(libc::SYS_capset),
-        // Signals
-        "rt_tgsigqueueinfo" => Some(libc::SYS_rt_tgsigqueueinfo),
-        // SysV message queues
-        "msgget" => Some(libc::SYS_msgget),
-        "msgsnd" => Some(libc::SYS_msgsnd),
-        "msgrcv" => Some(libc::SYS_msgrcv),
-        "msgctl" => Some(libc::SYS_msgctl),
-        // Timers
-        "timer_create" => Some(libc::SYS_timer_create),
-        "timer_settime" => Some(libc::SYS_timer_settime),
-        "timer_gettime" => Some(libc::SYS_timer_gettime),
-        "timer_getoverrun" => Some(libc::SYS_timer_getoverrun),
-        "timer_delete" => Some(libc::SYS_timer_delete),
-        "clock_settime" => Some(libc::SYS_clock_settime),
-        "clock_adjtime" => Some(libc::SYS_clock_adjtime),
-        #[cfg(target_arch = "x86_64")]
-        "time" => Some(libc::SYS_time),
-        // File I/O (non-default)
-        #[cfg(target_arch = "x86_64")]
-        "creat" => Some(libc::SYS_creat),
-        "readahead" => Some(libc::SYS_readahead),
-        "sync" => Some(libc::SYS_sync),
-        "syncfs" => Some(libc::SYS_syncfs),
-        "vmsplice" => Some(libc::SYS_vmsplice),
-        "utimensat" => Some(libc::SYS_utimensat),
-        #[cfg(target_arch = "x86_64")]
-        "utimes" => Some(libc::SYS_utimes),
-        #[cfg(target_arch = "x86_64")]
-        "utime" => Some(libc::SYS_utime),
-        #[cfg(target_arch = "x86_64")]
-        "futimesat" => Some(libc::SYS_futimesat),
-        "openat2" => Some(libc::SYS_openat2),
-        "name_to_handle_at" => Some(libc::SYS_name_to_handle_at),
-        "open_by_handle_at" => Some(libc::SYS_open_by_handle_at),
-        "fchmodat2" => Some(SYS_FCHMODAT2),
-        "statmount" => Some(457),
-        "listmount" => Some(458),
-        // Extended attributes (write)
-        "setxattr" => Some(libc::SYS_setxattr),
-        "lsetxattr" => Some(libc::SYS_lsetxattr),
-        "fsetxattr" => Some(libc::SYS_fsetxattr),
-        "removexattr" => Some(libc::SYS_removexattr),
-        "lremovexattr" => Some(libc::SYS_lremovexattr),
-        "fremovexattr" => Some(libc::SYS_fremovexattr),
-        "setxattrat" => Some(463),
-        "getxattrat" => Some(464),
-        "listxattrat" => Some(465),
-        "removexattrat" => Some(466),
-        // Network (non-default)
-        "recvmmsg" => Some(libc::SYS_recvmmsg),
-        "sendmmsg" => Some(libc::SYS_sendmmsg),
-        // Inotify
-        #[cfg(target_arch = "x86_64")]
-        "inotify_init" => Some(libc::SYS_inotify_init),
-        "inotify_init1" => Some(libc::SYS_inotify_init1),
-        "inotify_add_watch" => Some(libc::SYS_inotify_add_watch),
-        "inotify_rm_watch" => Some(libc::SYS_inotify_rm_watch),
-        // Fanotify
-        "fanotify_init" => Some(libc::SYS_fanotify_init),
-        "fanotify_mark" => Some(libc::SYS_fanotify_mark),
-        // Epoll (non-default)
-        "epoll_pwait2" => Some(libc::SYS_epoll_pwait2),
-        // Scheduling (non-default)
-        "sched_setparam" => Some(libc::SYS_sched_setparam),
-        "sched_setscheduler" => Some(libc::SYS_sched_setscheduler),
-        "sched_get_priority_max" => Some(libc::SYS_sched_get_priority_max),
-        "sched_get_priority_min" => Some(libc::SYS_sched_get_priority_min),
-        "sched_rr_get_interval" => Some(libc::SYS_sched_rr_get_interval),
-        "sched_setattr" => Some(libc::SYS_sched_setattr),
-        "sched_getattr" => Some(libc::SYS_sched_getattr),
-        "sched_setaffinity" => Some(libc::SYS_sched_setaffinity),
-        // Resource limits
-        #[cfg(target_arch = "x86_64")]
-        "setrlimit" => Some(libc::SYS_setrlimit),
-        "getpriority" => Some(libc::SYS_getpriority),
-        "setpriority" => Some(libc::SYS_setpriority),
-        "ioprio_set" => Some(libc::SYS_ioprio_set),
-        "ioprio_get" => Some(libc::SYS_ioprio_get),
-        // Futex (non-default)
-        "futex_waitv" => Some(libc::SYS_futex_waitv),
-        "futex_wake" => Some(454),
-        "futex_wait" => Some(455),
-        "futex_requeue" => Some(456),
-        // Kernel modules
-        "init_module" => Some(libc::SYS_init_module),
-        "finit_module" => Some(libc::SYS_finit_module),
-        "delete_module" => Some(libc::SYS_delete_module),
-        // eBPF and performance
-        "bpf" => Some(libc::SYS_bpf),
-        "perf_event_open" => Some(libc::SYS_perf_event_open),
-        // Seccomp
-        "seccomp" => Some(libc::SYS_seccomp),
-        // Userfaultfd
-        "userfaultfd" => Some(libc::SYS_userfaultfd),
-        // Mount (non-default)
-        "mount" => Some(libc::SYS_mount),
-        "umount2" => Some(libc::SYS_umount2),
-        "pivot_root" => Some(libc::SYS_pivot_root),
-        "mount_setattr" => Some(libc::SYS_mount_setattr),
-        "open_tree" => Some(libc::SYS_open_tree),
-        "open_tree_attr" => Some(467),
-        "move_mount" => Some(libc::SYS_move_mount),
-        "fsopen" => Some(libc::SYS_fsopen),
-        "fsconfig" => Some(libc::SYS_fsconfig),
-        "fsmount" => Some(libc::SYS_fsmount),
-        "fspick" => Some(libc::SYS_fspick),
-        // Misc (non-default)
-        "syslog" => Some(libc::SYS_syslog),
-        "reboot" => Some(libc::SYS_reboot),
-        "swapon" => Some(libc::SYS_swapon),
-        "swapoff" => Some(libc::SYS_swapoff),
-        "chroot" => Some(libc::SYS_chroot),
-        "acct" => Some(libc::SYS_acct),
-        "settimeofday" => Some(libc::SYS_settimeofday),
-        "sethostname" => Some(libc::SYS_sethostname),
-        "setdomainname" => Some(libc::SYS_setdomainname),
-        "adjtimex" => Some(libc::SYS_adjtimex),
-        #[cfg(target_arch = "x86_64")]
-        "modify_ldt" => Some(libc::SYS_modify_ldt),
-        #[cfg(target_arch = "x86_64")]
-        "iopl" => Some(libc::SYS_iopl),
-        #[cfg(target_arch = "x86_64")]
-        "ioperm" => Some(libc::SYS_ioperm),
-        "quotactl" => Some(libc::SYS_quotactl),
-        "quotactl_fd" => Some(libc::SYS_quotactl_fd),
-        "personality" => Some(libc::SYS_personality),
-        "vhangup" => Some(libc::SYS_vhangup),
-        #[cfg(target_arch = "x86_64")]
-        "ustat" => Some(libc::SYS_ustat),
-        #[cfg(target_arch = "x86_64")]
-        "sysfs" => Some(libc::SYS_sysfs),
-        // mknod does not exist on the generic syscall table used by
-        // aarch64 and riscv64; those targets only have mknodat.
-        #[cfg(target_arch = "x86_64")]
-        "mknod" => Some(libc::SYS_mknod),
-        "mknodat" => Some(libc::SYS_mknodat),
-        "migrate_pages" => Some(libc::SYS_migrate_pages),
-        "move_pages" => Some(libc::SYS_move_pages),
-        #[cfg(target_arch = "x86_64")]
-        "kexec_load" => Some(libc::SYS_kexec_load),
-        "kexec_file_load" => Some(libc::SYS_kexec_file_load),
-        // POSIX message queues
-        "mq_open" => Some(libc::SYS_mq_open),
-        "mq_unlink" => Some(libc::SYS_mq_unlink),
-        "mq_timedsend" => Some(libc::SYS_mq_timedsend),
-        "mq_timedreceive" => Some(libc::SYS_mq_timedreceive),
-        "mq_notify" => Some(libc::SYS_mq_notify),
-        "mq_getsetattr" => Some(libc::SYS_mq_getsetattr),
-        // Keyring
-        "add_key" => Some(libc::SYS_add_key),
-        "request_key" => Some(libc::SYS_request_key),
-        "keyctl" => Some(libc::SYS_keyctl),
-        // IO pgetevents
-        "io_pgetevents" => Some(333),
-        // LSM
-        "lsm_get_self_attr" => Some(459),
-        "lsm_set_self_attr" => Some(460),
-        "lsm_list_modules" => Some(461),
-        #[cfg(target_arch = "x86_64")]
-        "lookup_dcookie" => Some(libc::SYS_lookup_dcookie),
-        "uretprobe" => Some(335),
-        _ => None,
-    }
+    SYSCALL_TABLE
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|&(_, nr)| nr)
 }
 
 impl Default for SeccompManager {
@@ -2459,13 +2472,44 @@ mod tests {
         for (name, nr) in [
             ("statfs", libc::SYS_statfs),
             ("fstatfs", libc::SYS_fstatfs),
-            ("llistxattr", libc::SYS_llistxattr),
+            ("getxattr", libc::SYS_getxattr),
             ("lgetxattr", libc::SYS_lgetxattr),
+            ("fgetxattr", libc::SYS_fgetxattr),
+            ("listxattr", libc::SYS_listxattr),
+            ("llistxattr", libc::SYS_llistxattr),
+            ("flistxattr", libc::SYS_flistxattr),
             ("sched_getparam", libc::SYS_sched_getparam),
             ("sched_getscheduler", libc::SYS_sched_getscheduler),
         ] {
             assert_eq!(syscall_name_to_number(name), Some(nr), "{name}");
             assert!(base.contains(&nr), "{name} must stay base-allowed");
+        }
+    }
+
+    #[test]
+    fn test_every_base_allowed_syscall_has_a_profile_name() {
+        // A syscall allowed by number but missing from the name table cannot
+        // be spelled in a custom profile: the profile loader warns, skips it,
+        // and the profile ends up denying what the built-in filter permits.
+        let named: std::collections::BTreeSet<i64> =
+            SYSCALL_TABLE.iter().map(|&(_, nr)| nr).collect();
+        let unnamed: Vec<i64> = SeccompManager::base_allowed_syscalls()
+            .into_iter()
+            .filter(|nr| !named.contains(nr))
+            .collect();
+        assert!(
+            unnamed.is_empty(),
+            "base-allowed syscall numbers with no SYSCALL_TABLE entry: {unnamed:?}"
+        );
+    }
+
+    #[test]
+    fn test_syscall_table_has_no_duplicate_names() {
+        // Lookup returns the first match, so a repeated name would shadow
+        // the later entry without any compiler warning.
+        let mut seen = std::collections::BTreeSet::new();
+        for (name, _) in SYSCALL_TABLE {
+            assert!(seen.insert(*name), "duplicate SYSCALL_TABLE entry: {name}");
         }
     }
 
