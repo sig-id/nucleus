@@ -384,6 +384,25 @@ Without `--broker-proxy-listen`, the socket is mounted read-only at
 `/run/nucleus/broker.sock` (named in `NUCLEUS_BROKER_SOCKET`) and the workload
 runs its own forwarder on loopback.
 
+**Host entries.** `--add-host NAME:IP` (repeatable; `add_hosts` in a launch
+document) makes the container resolve those names and no other: its
+`/etc/hosts` holds `localhost` and the entries, and its `/etc/nsswitch.conf`
+is `hosts: files`, both bound read-only. With `--network none` each address
+must be loopback, so a workload can reach the broker listener by a vendor's
+own host name:
+
+```bash
+nucleus run --runtime native --trust-level trusted \
+  --broker-socket /run/mitos/relay.sock \
+  --broker-proxy-listen 127.0.0.1:443 \
+  --add-host api.vendor.example:127.0.0.1 -- ./agent
+```
+
+It works on both runtimes. A rootfs that is bound read-only must already hold
+`/etc/hosts` and `/etc/nsswitch.conf` as regular files for the entries to be
+bound over; `lib.mkRootfs` provides both, and a launch whose rootfs lacks one
+is refused with an error that says so.
+
 The socket must be owned by the calling user. In both forms Landlock (kernel
 ABI 9 or later) refuses connections to every other pathname unix socket, such
 as one inside a mounted volume; on older kernels only the mount namespace

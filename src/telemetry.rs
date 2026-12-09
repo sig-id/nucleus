@@ -292,6 +292,9 @@ pub struct ContainerEventMetadata {
     /// Loopback address where the supervisor relays to the broker socket.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub broker_proxy_listen: Option<String>,
+    /// Host entries the container resolves, as `name:ip`, and no other name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub add_hosts: Vec<String>,
 }
 
 impl ContainerEventMetadata {
@@ -321,6 +324,11 @@ impl ContainerEventMetadata {
             }
             .to_string(),
             broker_proxy_listen: config.broker_proxy_listen.map(|addr| addr.to_string()),
+            add_hosts: config
+                .add_hosts
+                .iter()
+                .map(|(name, ip)| format!("{name}:{ip}"))
+                .collect(),
         }
     }
 }

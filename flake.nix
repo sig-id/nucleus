@@ -53,6 +53,17 @@
           mkdir -p "$out/etc"
           rm -f "$out/etc/resolv.conf"
           : > "$out/etc/resolv.conf"
+          # Places for a launch's host entries (--add-host) to be bound over:
+          # regular files, since nothing can make one in a read-only rootfs. A
+          # package's own file keeps its content; an empty one changes nothing.
+          for file in hosts nsswitch.conf; do
+            if [ -L "$out/etc/$file" ]; then
+              cp --remove-destination -L --no-preserve=mode,ownership \
+                "${baseRootfs}/etc/$file" "$out/etc/$file"
+            elif [ ! -e "$out/etc/$file" ]; then
+              : > "$out/etc/$file"
+            fi
+          done
 
           if [ -x "$out/bin/bash" ] && [ ! -e "$out/bin/sh" ]; then
             ln -s bash "$out/bin/sh"

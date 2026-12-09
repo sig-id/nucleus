@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `--add-host NAME:IP` (repeatable; `add_hosts` in a launch document) makes a
+  container resolve the named hosts and no other name. Its `/etc/hosts` holds
+  `localhost` and the entries and its `/etc/nsswitch.conf` is `hosts: files`,
+  both bound read-only, on the native and gVisor runtimes. With
+  `--network none` each address must be loopback. The `container_started`
+  event reports the entries as `container.add_hosts` (#54).
+- `lib.mkRootfs` rootfs builds hold `/etc/hosts` and `/etc/nsswitch.conf` as
+  regular files, as they do `/etc/resolv.conf`, so host entries can be bound
+  over a read-only rootfs. A package's own file keeps its content. A launch
+  with `--add-host` on a read-only rootfs that lacks either file is refused
+  with an error naming the file.
+
 ### Changed
 - Lifecycle hooks are noticed sooner after they exit. The runtime used to check
   every 50 ms; it now starts at 1 ms and backs off to 50 ms, and for
