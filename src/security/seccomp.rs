@@ -622,19 +622,20 @@ impl SeccompManager {
 
         // ioctl: allow only safe terminal operations (arg0 = request code)
         let ioctl_allowed: &[u64] = &[
-            0x5401,        // TCGETS
-            libc::TCGETS2, // termios2 read-only query used by modern shells
-            0x5402,        // TCSETS
-            0x5403,        // TCSETSW
-            0x5404,        // TCSETSF
-            0x540B,        // TCFLSH
-            0x540E,        // TIOCSCTTY
-            0x540F,        // TIOCGPGRP
-            0x5410,        // TIOCSPGRP
-            0x5413,        // TIOCGWINSZ
-            0x5429,        // TIOCGSID
-            0x541B,        // FIONREAD
-            0x5421,        // M12: FIONBIO – allowed because fcntl(F_SETFL, O_NONBLOCK)
+            0x5401,         // TCGETS
+            libc::TCGETS2,  // termios2 read-only query used by modern shells
+            0x5402,         // TCSETS
+            0x5403,         // TCSETSW
+            0x5404,         // TCSETSF
+            0x540B,         // TCFLSH
+            0x540E,         // TIOCSCTTY
+            0x540F,         // TIOCGPGRP
+            0x5410,         // TIOCSPGRP
+            0x5413,         // TIOCGWINSZ
+            0x5429,         // TIOCGSID
+            libc::TIOCGPTN, // read-only pseudo-terminal number query: Bun asks it of stdin at start
+            0x541B,         // FIONREAD
+            0x5421,         // M12: FIONBIO – allowed because fcntl(F_SETFL, O_NONBLOCK)
             // achieves the same result and is already permitted. Blocking
             // FIONBIO only breaks tokio/mio for no security gain.
             0x5451, // FIOCLEX
@@ -1522,6 +1523,40 @@ impl SeccompManager {
                 arg0: None,
                 arg1: Some(ArgMatch::Eq(libc::FICLONERANGE as u32)),
                 errno: libc::EOPNOTSUPP,
+                extra_args: &[],
+            },
+            // glibc's getaddrinfo with AI_ADDRCONFIG, getifaddrs and
+            // if_nameindex open a NETLINK_ROUTE socket to list the host's
+            // addresses, and fall back when the kernel has no netlink
+            // (EAFNOSUPPORT). Bun runtimes such as Claude Code resolve every
+            // host that way, so a kill here ended them at their first DNS
+            // lookup. Netlink stays denied in every network mode; only the
+            // kill becomes the error of a kernel without it.
+            // preadv2/pwritev2 with RWF_* flags stay denied (RWF_NOWAIT
+            // observes the page cache), but refused with EOPNOTSUPP, what
+            // the kernel answers where a file does not support the flag, so
+            // the caller falls back to a plain read or write. Bun reads and
+            // writes its pipes with RWF_NOWAIT first, and a kill ended Claude
+            // Code at its first line of output.
+            ErrnoRule {
+                nr: libc::SYS_preadv2,
+                arg0: None,
+                arg1: None,
+                errno: libc::EOPNOTSUPP,
+                extra_args: &[(5, ArgMatch::AnyBit(u32::MAX))],
+            },
+            ErrnoRule {
+                nr: libc::SYS_pwritev2,
+                arg0: None,
+                arg1: None,
+                errno: libc::EOPNOTSUPP,
+                extra_args: &[(5, ArgMatch::AnyBit(u32::MAX))],
+            },
+            ErrnoRule {
+                nr: libc::SYS_socket,
+                arg0: Some(ArgMatch::Eq(libc::AF_NETLINK as u32)),
+                arg1: None,
+                errno: libc::EAFNOSUPPORT,
                 extra_args: &[],
             },
         ]
