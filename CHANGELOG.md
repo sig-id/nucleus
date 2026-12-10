@@ -17,6 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   intermediate process now dies by the workload's signal instead of exiting
   with `128 + signal`.
 
+### Fixed
+- Three calls the agent profile denied by killing the workload are now refused
+  the way a kernel without the feature refuses them, so runtimes fall back:
+  `socket(AF_NETLINK, ...)` gets `EAFNOSUPPORT` (glibc's `getaddrinfo` with
+  `AI_ADDRCONFIG` and `getifaddrs` open one), and `preadv2`/`pwritev2` with
+  `RWF_*` flags get `EOPNOTSUPP` (Bun reads and writes pipes with
+  `RWF_NOWAIT` first). Netlink and the flags stay denied. The read-only
+  pseudo-terminal number query `TIOCGPTN` is allowed beside `TCGETS2`. Claude
+  Code (a Bun binary) died at its first DNS lookup, at start and at its first
+  line of output; it now runs confined.
+
 ## [0.8.0] - 2026-12-09
 
 ### Added

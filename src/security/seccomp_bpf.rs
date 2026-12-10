@@ -753,6 +753,47 @@ mod tests {
     }
 
     #[test]
+    fn test_builtin_netlink_socket_returns_eafnosupport() {
+        // glibc's getaddrinfo (AI_ADDRCONFIG) and getifaddrs open a
+        // NETLINK_ROUTE socket and fall back on EAFNOSUPPORT; a kill ended a
+        // Bun runtime at its first DNS lookup.
+        for network in [false, true] {
+            let rules =
+                crate::security::SeccompManager::minimal_filter_for_test(network, &[], false);
+            let prog = compile_bitmap_bpf_with_errno_syscalls(
+                rules,
+                crate::security::SeccompManager::errno_denied_syscalls_for_test(),
+                SeccompAction::KillProcess,
+                SeccompAction::Allow,
+                TargetArch::x86_64,
+            )
+            .unwrap();
+            let socket = |domain: i32, kind: i32, protocol: i32| {
+                make_seccomp_data(
+                    libc::SYS_socket as u32,
+                    AUDIT_ARCH_X86_64,
+                    [domain as u64, kind as u64, protocol as u64, 0, 0, 0],
+                )
+            };
+            let netlink = socket(
+                libc::AF_NETLINK,
+                libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+                libc::NETLINK_ROUTE,
+            );
+            assert_eq!(
+                bpf_eval(&prog, &netlink),
+                libc::SECCOMP_RET_ERRNO | libc::EAFNOSUPPORT as u32,
+                "a netlink socket is refused, not killed (network {network})"
+            );
+            // Unix sockets stay allowed, and other denied domains stay killed.
+            let unix = socket(libc::AF_UNIX, libc::SOCK_STREAM, 0);
+            assert_eq!(bpf_eval(&prog, &unix), RET_ALLOW);
+            let packet = socket(libc::AF_PACKET, libc::SOCK_RAW, 0);
+            assert_eq!(bpf_eval(&prog, &packet), RET_KILL);
+        }
+    }
+
+    #[test]
     fn test_wrong_arch_is_killed() {
         let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
         rules.insert(0, Vec::new());
@@ -1695,6 +1736,15 @@ mod tests {
         );
         assert_eq!(bpf_eval(&prog, &termios2_query), RET_ALLOW);
 
+        // Bun asks stdin's pseudo-terminal number at start; a kill ended
+        // Claude Code before its first turn.
+        let pty_number_query = make_seccomp_data(
+            libc::SYS_ioctl as u32,
+            AUDIT_ARCH_X86_64,
+            [0, libc::TIOCGPTN, 0, 0, 0, 0],
+        );
+        assert_eq!(bpf_eval(&prog, &pty_number_query), RET_ALLOW);
+
         let unknown_ioctl = make_seccomp_data(
             libc::SYS_ioctl as u32,
             AUDIT_ARCH_X86_64,
@@ -1729,17 +1779,26 @@ mod tests {
             let data = make_seccomp_data(syscall as u32, AUDIT_ARCH_X86_64, [0; 6]);
             assert_eq!(bpf_eval(&prog, &data), RET_ALLOW);
 
-            for flags in [RWF_NOWAIT, RWF_HIPRI, 1u64 << 32, u64::MAX] {
+            // A flag is refused as a file without it refuses it, so the
+            // caller falls back to a plain read or write; the call never runs.
+            for flags in [RWF_NOWAIT, RWF_HIPRI, u64::MAX] {
                 let data =
                     make_seccomp_data(syscall as u32, AUDIT_ARCH_X86_64, [0, 0, 0, 0, 0, flags]);
                 assert_eq!(
                     bpf_eval(&prog, &data),
-                    RET_KILL,
-                    "syscall {} with flags 0x{:x} must be denied",
+                    libc::SECCOMP_RET_ERRNO | libc::EOPNOTSUPP as u32,
+                    "syscall {} with flags 0x{:x} must be refused with EOPNOTSUPP",
                     syscall,
                     flags
                 );
             }
+            // Bits above the kernel's int flag word match neither: still killed.
+            let data = make_seccomp_data(
+                syscall as u32,
+                AUDIT_ARCH_X86_64,
+                [0, 0, 0, 0, 0, 1u64 << 32],
+            );
+            assert_eq!(bpf_eval(&prog, &data), RET_KILL);
         }
     }
 
