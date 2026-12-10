@@ -425,7 +425,12 @@ impl SecurityEventMetadata {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ExitStatusEvent {
+    /// The exit code, or `128 + signal` for a death by signal.
     pub code: Option<i32>,
+    /// The signal the workload died by, where it died by one. A workload that exits
+    /// with code 137 itself has no signal, so the two are told apart here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signal: Option<i32>,
     pub error: Option<String>,
 }
 
@@ -433,13 +438,19 @@ impl ExitStatusEvent {
     pub fn code(code: i32) -> Self {
         Self {
             code: Some(code),
+            signal: None,
             error: None,
         }
+    }
+
+    pub fn with_signal(self, signal: Option<i32>) -> Self {
+        Self { signal, ..self }
     }
 
     pub fn error(error: impl Into<String>) -> Self {
         Self {
             code: None,
+            signal: None,
             error: Some(error.into()),
         }
     }

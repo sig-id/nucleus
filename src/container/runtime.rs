@@ -2761,16 +2761,17 @@ impl Container {
         Ok((stop, handle))
     }
 
-    /// Wait for child process to exit
-    pub(super) fn wait_for_child_static(child: Pid) -> Result<i32> {
+    /// Wait for child process to exit. Returns its exit code, `128 + signal` for a
+    /// death by signal, and the signal where it died by one.
+    pub(super) fn wait_for_child_static(child: Pid) -> Result<(i32, Option<i32>)> {
         loop {
             match waitpid(child, None) {
                 Ok(WaitStatus::Exited(_, code)) => {
-                    return Ok(code);
+                    return Ok((code, None));
                 }
                 Ok(WaitStatus::Signaled(_, signal, _)) => {
                     info!("Child killed by signal: {:?}", signal);
-                    return Ok(128 + signal as i32);
+                    return Ok((128 + signal as i32, Some(signal as i32)));
                 }
                 Err(nix::errno::Errno::EINTR) => {
                     continue;
@@ -3058,12 +3059,31 @@ impl Container {
         loop {
             match waitpid(child, None) {
                 Ok(WaitStatus::Exited(_, code)) => return code,
-                Ok(WaitStatus::Signaled(_, signal, _)) => return 128 + signal as i32,
+                Ok(WaitStatus::Signaled(_, signal, _)) => {
+                    // Die by the same signal, so the supervisor sees a death by
+                    // signal and not an exit code a workload could also exit with.
+                    Self::die_by(signal);
+                    return 128 + signal as i32;
+                }
                 Err(nix::errno::Errno::EINTR) => continue,
                 Err(_) => return 1,
                 _ => continue,
             }
         }
+    }
+}
+
+impl Container {
+    /// Ends this process by `signal`, with its default action, as a shell does when
+    /// its child died by one. Returns where the signal does not end it: a process
+    /// that is a namespace's init, or a signal whose default is not to terminate.
+    fn die_by(signal: Signal) {
+        // SAFETY: SIG_DFL installs no handler; this process only waits on its child.
+        let _ = unsafe { nix::sys::signal::signal(signal, nix::sys::signal::SigHandler::SigDfl) };
+        let mut set = SigSet::empty();
+        set.add(signal);
+        let _ = pthread_sigmask(SigmaskHow::SIG_UNBLOCK, Some(&set), None);
+        let _ = kill(nix::unistd::getpid(), signal);
     }
 }
 
@@ -3242,8 +3262,11 @@ impl CreatedContainer {
         }
 
         let mut child_waited = false;
+        // The signal the workload died by, where it died by one.
+        let mut died_by = None;
         let mut run_result: Result<i32> = (|| {
-            let exit_code = Container::wait_for_child_static(child)?;
+            let (exit_code, signal) = Container::wait_for_child_static(child)?;
+            died_by = signal;
 
             // Transition: Running -> Stopped
             self.state.status = OciStatus::Stopped;
@@ -3365,7 +3388,7 @@ impl CreatedContainer {
         }
 
         let exit_status_event = match &run_result {
-            Ok(exit_code) => ExitStatusEvent::code(*exit_code),
+            Ok(exit_code) => ExitStatusEvent::code(*exit_code).with_signal(died_by),
             Err(e) => ExitStatusEvent::error(e.to_string()),
         };
         self.emit_control_event(

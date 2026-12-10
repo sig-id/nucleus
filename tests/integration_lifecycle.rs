@@ -707,6 +707,80 @@ mod tests {
         assert_eq!(summary["exit_status"]["code"], 7);
     }
 
+    /// A workload killed by a signal is reported with the signal, so a supervisor can
+    /// tell it from one that exits with code 137 itself.
+    #[test]
+    fn a_workload_killed_by_a_signal_is_reported_with_it() {
+        use std::io::Write;
+        for (workload, killed, code, signal) in [
+            (
+                "signal_test_mark=31; while :; do :; done",
+                true,
+                137,
+                Some(9),
+            ),
+            ("exit 137", false, 137, None),
+        ] {
+            let state = tempfile::tempdir().unwrap();
+            let mut launch = spawn_gated(workload, state.path());
+            wait_for_event(&mut launch, "container_started");
+            launch
+                .gate_writer
+                .take()
+                .expect("gate writer held")
+                .write_all(b"go")
+                .unwrap();
+            if killed {
+                // From outside the container, as a supervisor kills it: the workload,
+                // a shell that spins until then, found by its arguments.
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                let pid = loop {
+                    let found = std::fs::read_dir("/proc")
+                        .unwrap()
+                        .flatten()
+                        .find_map(|entry| {
+                            let pid: i32 = entry.file_name().to_str()?.parse().ok()?;
+                            let cmdline = std::fs::read(entry.path().join("cmdline")).ok()?;
+                            let shell =
+                                cmdline.starts_with(b"/bin/sh\x00-c\x00signal_test_mark=31");
+                            shell.then_some(pid)
+                        });
+                    if let Some(pid) = found {
+                        break pid;
+                    }
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "the workload never ran"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                };
+                nix::sys::signal::kill(
+                    nix::unistd::Pid::from_raw(pid),
+                    nix::sys::signal::Signal::SIGKILL,
+                )
+                .unwrap();
+            }
+            let output = launch.child.wait_with_output().unwrap();
+            assert_eq!(output.status.code(), Some(code), "{workload}");
+            let events = event_records(&launch.events_path);
+            let summary = events
+                .iter()
+                .find(|event| event["type"] == "container_summary")
+                .expect("container_summary after the workload exits");
+            assert_eq!(
+                summary["exit_status"]["code"], code,
+                "{workload}: {summary}"
+            );
+            assert_eq!(
+                summary["exit_status"]
+                    .get("signal")
+                    .and_then(|s| s.as_i64()),
+                signal,
+                "{workload}: {summary}"
+            );
+        }
+    }
+
     #[test]
     fn start_gate_eof_tears_down_without_running_the_workload() {
         let state = tempfile::tempdir().unwrap();

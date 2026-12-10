@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `nucleus -V` prints the binary version; `nucleus --version` also prints
   the OCI runtime-spec version it implements on a `spec:` line, in the layout
   runc and crun use.
+- `container_summary` reports `exit_status.signal` for a workload that died by a
+  signal. `code` stays `128 + signal`, but a workload that exits 137 itself has
+  no `signal`, so a supervisor can tell the two apart. The PID namespace's
+  intermediate process now dies by the workload's signal instead of exiting
+  with `128 + signal`.
 
 ## [0.8.0] - 2026-12-09
 
