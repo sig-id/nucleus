@@ -340,6 +340,16 @@ impl Container {
                                     "Init: workload child killed by signal {:?} (exit code {})",
                                     signal, code
                                 );
+                                // PID 1 cannot die by the signal itself: it tells the
+                                // intermediate process, which does.
+                                let status = super::runtime::INIT_STATUS_FD
+                                    .load(std::sync::atomic::Ordering::Relaxed);
+                                if status >= 0 {
+                                    let byte = [signal as i32 as u8];
+                                    // SAFETY: the descriptor is the init status pipe this
+                                    // process holds open; one byte is written to it.
+                                    let _ = unsafe { libc::write(status, byte.as_ptr().cast(), 1) };
+                                }
                                 break code;
                             }
                             debug!("Init: reaped zombie PID {} (killed by {:?})", pid, signal);
