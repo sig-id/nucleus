@@ -109,6 +109,10 @@ const START_GATE_CANCEL_SIGNALS: [libc::c_int; 4] =
 
 static START_GATE_CANCELLED: AtomicBool = AtomicBool::new(false);
 static START_GATE_CANCEL_SIGNAL: AtomicI32 = AtomicI32::new(0);
+/// In PID 1 of a container's PID namespace: the write end of the pipe on which the
+/// mini-init tells the intermediate process the signal its workload died by. PID 1
+/// cannot die by a signal it sends itself, so it says so instead. -1 elsewhere.
+pub(crate) static INIT_STATUS_FD: AtomicI32 = AtomicI32::new(-1);
 
 /// Signals the supervisor forwards to the container while it waits. Blocked
 /// in the supervisor's main thread before its first background thread is
@@ -507,8 +511,26 @@ impl Container {
     /// The production PID 1 supervisor does not exec, so FD_CLOEXEC does not
     /// protect inherited host/runtime descriptors in that process.
     pub(crate) fn close_nonstdio_fds() {
-        // SAFETY: close_range with flags 0 closes descriptors immediately.
-        let ret = unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32) };
+        // The init status pipe, where this is a container's PID 1, stays open.
+        let keep = INIT_STATUS_FD.load(Ordering::Relaxed);
+        let ret = if keep < 3 {
+            // SAFETY: close_range with flags 0 closes descriptors immediately.
+            unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32) }
+        } else {
+            let keep = keep as u32;
+            // SAFETY: as above, around the one descriptor kept.
+            let below = if keep > 3 {
+                unsafe { libc::syscall(libc::SYS_close_range, 3u32, keep - 1, 0u32) }
+            } else {
+                0
+            };
+            let above = unsafe { libc::syscall(libc::SYS_close_range, keep + 1, u32::MAX, 0u32) };
+            if below == 0 {
+                above
+            } else {
+                below
+            }
+        };
         if ret == 0 {
             return;
         }
@@ -518,7 +540,7 @@ impl Container {
                 .flatten()
                 .filter_map(|entry| entry.file_name().into_string().ok())
                 .filter_map(|s| s.parse::<i32>().ok())
-                .filter(|&fd| fd > 2)
+                .filter(|&fd| fd > 2 && fd != keep)
                 .collect();
             for fd in fds {
                 unsafe { libc::close(fd) };
@@ -530,7 +552,7 @@ impl Container {
             n if n > 3 && n <= i32::MAX as libc::c_long => n as i32,
             _ => 1024,
         };
-        for fd in 3..max_fd {
+        for fd in (3..max_fd).filter(|&fd| fd != keep) {
             unsafe { libc::close(fd) };
         }
     }
@@ -2016,15 +2038,24 @@ impl Container {
         // Create a child that will become PID 1 in the new namespace and exec the workload.
         if self.config.namespaces.pid {
             Self::assert_single_threaded_for_fork("PID namespace init fork")?;
+            // Where PID 1 is a mini-init, it says here what signal its workload died by.
+            // Close-on-exec: a workload exec'd as PID 1 inherits nothing of it.
+            let (status_read, status_write) = nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC)?;
             match unsafe { fork() }? {
                 ForkResult::Parent { child } => {
+                    drop(status_write);
                     if let Some(fd) = ready_pipe {
                         Self::notify_namespace_ready(&fd, child.as_raw() as u32)?;
                     }
                     drop(outcome_writer);
-                    std::process::exit(Self::wait_for_pid_namespace_child(child));
+                    std::process::exit(Self::wait_for_pid_namespace_child(child, status_read));
                 }
                 ForkResult::Child => {
+                    drop(status_read);
+                    INIT_STATUS_FD.store(
+                        std::os::fd::IntoRawFd::into_raw_fd(status_write),
+                        Ordering::Relaxed,
+                    );
                     // PID 1 follows the intermediate process, which in turn
                     // follows the supervisor.
                     die_with_supervisor()?;
@@ -2761,16 +2792,17 @@ impl Container {
         Ok((stop, handle))
     }
 
-    /// Wait for child process to exit
-    pub(super) fn wait_for_child_static(child: Pid) -> Result<i32> {
+    /// Wait for child process to exit. Returns its exit code, `128 + signal` for a
+    /// death by signal, and the signal where it died by one.
+    pub(super) fn wait_for_child_static(child: Pid) -> Result<(i32, Option<i32>)> {
         loop {
             match waitpid(child, None) {
                 Ok(WaitStatus::Exited(_, code)) => {
-                    return Ok(code);
+                    return Ok((code, None));
                 }
                 Ok(WaitStatus::Signaled(_, signal, _)) => {
                     info!("Child killed by signal: {:?}", signal);
-                    return Ok(128 + signal as i32);
+                    return Ok((128 + signal as i32, Some(signal as i32)));
                 }
                 Err(nix::errno::Errno::EINTR) => {
                     continue;
@@ -3054,16 +3086,44 @@ impl Container {
         Ok(precreated_userns)
     }
 
-    fn wait_for_pid_namespace_child(child: Pid) -> i32 {
+    fn wait_for_pid_namespace_child(child: Pid, status: std::os::fd::OwnedFd) -> i32 {
         loop {
             match waitpid(child, None) {
-                Ok(WaitStatus::Exited(_, code)) => return code,
-                Ok(WaitStatus::Signaled(_, signal, _)) => return 128 + signal as i32,
+                Ok(WaitStatus::Exited(_, code)) => {
+                    // A mini-init whose workload died by a signal said which.
+                    let mut said = [0u8; 1];
+                    if matches!(nix::unistd::read(&status, &mut said), Ok(1)) {
+                        if let Ok(signal) = Signal::try_from(i32::from(said[0])) {
+                            Self::die_by(signal);
+                        }
+                    }
+                    return code;
+                }
+                Ok(WaitStatus::Signaled(_, signal, _)) => {
+                    // Die by the same signal, so the supervisor sees a death by
+                    // signal and not an exit code a workload could also exit with.
+                    Self::die_by(signal);
+                    return 128 + signal as i32;
+                }
                 Err(nix::errno::Errno::EINTR) => continue,
                 Err(_) => return 1,
                 _ => continue,
             }
         }
+    }
+}
+
+impl Container {
+    /// Ends this process by `signal`, with its default action, as a shell does when
+    /// its child died by one. Returns where the signal does not end it: a process
+    /// that is a namespace's init, or a signal whose default is not to terminate.
+    fn die_by(signal: Signal) {
+        // SAFETY: SIG_DFL installs no handler; this process only waits on its child.
+        let _ = unsafe { nix::sys::signal::signal(signal, nix::sys::signal::SigHandler::SigDfl) };
+        let mut set = SigSet::empty();
+        set.add(signal);
+        let _ = pthread_sigmask(SigmaskHow::SIG_UNBLOCK, Some(&set), None);
+        let _ = kill(nix::unistd::getpid(), signal);
     }
 }
 
@@ -3242,8 +3302,11 @@ impl CreatedContainer {
         }
 
         let mut child_waited = false;
+        // The signal the workload died by, where it died by one.
+        let mut died_by = None;
         let mut run_result: Result<i32> = (|| {
-            let exit_code = Container::wait_for_child_static(child)?;
+            let (exit_code, signal) = Container::wait_for_child_static(child)?;
+            died_by = signal;
 
             // Transition: Running -> Stopped
             self.state.status = OciStatus::Stopped;
@@ -3365,7 +3428,7 @@ impl CreatedContainer {
         }
 
         let exit_status_event = match &run_result {
-            Ok(exit_code) => ExitStatusEvent::code(*exit_code),
+            Ok(exit_code) => ExitStatusEvent::code(*exit_code).with_signal(died_by),
             Err(e) => ExitStatusEvent::error(e.to_string()),
         };
         self.emit_control_event(
