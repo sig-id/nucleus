@@ -678,6 +678,8 @@ impl SeccompManager {
             38, // PR_SET_NO_NEW_PRIVS
             40, // PR_GET_TID_ADDRESS – read-only, returns thread ID address
             39, // PR_GET_NO_NEW_PRIVS
+            // Bun queries its memory policy at startup.
+            PR_GET_MDWE as u64,
         ];
         let mut prctl_rules = Vec::new();
         for &option in prctl_allowed {

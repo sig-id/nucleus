@@ -1387,6 +1387,25 @@ mod tests {
     const WX_REFUSED: u32 = libc::SECCOMP_RET_ERRNO | libc::EACCES as u32;
 
     #[test]
+    fn builtin_allows_querying_but_not_setting_mdwe() {
+        use crate::security::SeccompManager;
+        // linux/prctl.h: PR_GET_MDWE = 66, PR_SET_MDWE = 65.
+        let arch = arch_audit_value(std::env::consts::ARCH.try_into().unwrap());
+        for allow_jit in [false, true] {
+            let prog = SeccompManager::compile_builtin(false, &[], false, allow_jit).unwrap();
+            let prctl = |option, flags| {
+                let args = [option, flags, 0, 0, 0, 0];
+                bpf_eval(
+                    &prog,
+                    &make_seccomp_data(libc::SYS_prctl as u32, arch, args),
+                )
+            };
+            assert_eq!(prctl(66, 0), RET_ALLOW);
+            assert_eq!(prctl(65, 1), RET_KILL);
+        }
+    }
+
+    #[test]
     fn node_startup_probes_are_allowed_by_default() {
         // V8 and abseil name every anonymous region they map, and libuv
         // reads its own capability sets; Node 26 does both before user code
@@ -1926,9 +1945,10 @@ mod tests {
         // Keep the network-enabled filter compact as argument predicates
         // evolve. The setsockopt level allowlist and the MSG_OOB flag filters
         // deliberately widened the linear section; the budget leaves room
-        // only for small, reviewed additions.
+        // only for small, reviewed additions. The PR_GET_MDWE rule takes
+        // the x86_64 filter to 522 instructions.
         assert!(
-            prog.len() < 520,
+            prog.len() <= 522,
             "BPF program should be compact, got {} instructions",
             prog.len()
         );

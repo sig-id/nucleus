@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 - No unreleased changes.
 
+## [0.9.1] - 2026-12-12
+
+### Fixed
+- The built-in seccomp profile allows runtimes such as Claude Code 2.1.341
+  to query memory-deny-write-execute flags with `prctl(PR_GET_MDWE)` during
+  startup. Workloads still cannot change the flags with `PR_SET_MDWE`.
+
 ## [0.9.0] - 2026-12-11
 
 ### Added
