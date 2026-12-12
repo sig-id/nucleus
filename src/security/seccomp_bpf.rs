@@ -1401,7 +1401,13 @@ mod tests {
                 )
             };
             assert_eq!(prctl(66, 0), RET_ALLOW);
-            assert_eq!(prctl(65, 1), RET_KILL);
+            for flags in [1, 3] {
+                assert_eq!(
+                    prctl(65, flags),
+                    libc::SECCOMP_RET_ERRNO | libc::EPERM as u32
+                );
+            }
+            assert_eq!(prctl(libc::PR_SET_SECUREBITS as u64, 0), RET_KILL);
         }
     }
 

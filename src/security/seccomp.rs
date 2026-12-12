@@ -1497,6 +1497,15 @@ impl SeccompManager {
                 errno: libc::EPERM,
                 extra_args: &[],
             },
+            // Claude Code follows PR_GET_MDWE with a best-effort request
+            // to set MDWE. Keep the policy fixed and let startup continue.
+            ErrnoRule {
+                nr: libc::SYS_prctl,
+                arg0: Some(ArgMatch::Eq(PR_SET_MDWE as u32)),
+                arg1: None,
+                errno: libc::EPERM,
+                extra_args: &[],
+            },
             // Nix wrappers probe PR_SET_MM_ARG_START and tolerate EPERM.
             ErrnoRule {
                 nr: libc::SYS_prctl,
