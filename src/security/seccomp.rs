@@ -678,6 +678,8 @@ impl SeccompManager {
             38, // PR_SET_NO_NEW_PRIVS
             40, // PR_GET_TID_ADDRESS – read-only, returns thread ID address
             39, // PR_GET_NO_NEW_PRIVS
+            // Bun queries its memory policy at startup.
+            PR_GET_MDWE as u64,
         ];
         let mut prctl_rules = Vec::new();
         for &option in prctl_allowed {
@@ -1491,6 +1493,15 @@ impl SeccompManager {
             ErrnoRule {
                 nr: libc::SYS_setns,
                 arg0: None,
+                arg1: None,
+                errno: libc::EPERM,
+                extra_args: &[],
+            },
+            // Claude Code follows PR_GET_MDWE with a best-effort request
+            // to set MDWE. Keep the policy fixed and let startup continue.
+            ErrnoRule {
+                nr: libc::SYS_prctl,
+                arg0: Some(ArgMatch::Eq(PR_SET_MDWE as u32)),
                 arg1: None,
                 errno: libc::EPERM,
                 extra_args: &[],
