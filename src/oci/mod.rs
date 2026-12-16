@@ -1320,10 +1320,14 @@ impl OciConfig {
 
     /// Add environment variables to the OCI process config.
     pub fn with_env(mut self, vars: &[(String, String)]) -> Self {
-        if vars.iter().any(|(key, _)| key == "HOME") {
-            self.process.env.retain(|entry| !entry.starts_with("HOME="));
-        }
         for (key, value) in vars {
+            // Programs disagree on whether the first or last duplicate wins.
+            // An explicit search path or home replaces the container default.
+            if matches!(key.as_str(), "PATH" | "HOME") {
+                self.process
+                    .env
+                    .retain(|entry| entry.split_once('=').is_none_or(|(name, _)| name != key));
+            }
             self.process.env.push(format!("{}={}", key, value));
         }
         self
@@ -2855,6 +2859,25 @@ mod tests {
                 .any(|limit| limit.limit_type == "RLIMIT_NPROC"),
             "RLIMIT_NPROC must be omitted when pids_max is unlimited"
         );
+    }
+
+    #[test]
+    fn explicit_path_replaces_the_default_for_all_child_processes() {
+        let config = OciConfig::new(vec!["python3".to_string()], None)
+            .with_env(&[("PATH".into(), "/first/bin".into())])
+            .with_env(&[
+                ("PATH_EXTRA".into(), "keep".into()),
+                ("PATH".into(), "/tools/bin:/bin".into()),
+            ]);
+        let paths: Vec<_> = config
+            .process
+            .env
+            .iter()
+            .filter_map(|entry| entry.strip_prefix("PATH="))
+            .collect();
+        assert_eq!(paths, ["/tools/bin:/bin"]);
+        assert!(config.process.env.contains(&"PATH_EXTRA=keep".to_string()));
+        assert!(config.process.env.contains(&"HOME=/home/agent".to_string()));
     }
 
     #[test]

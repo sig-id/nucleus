@@ -10,6 +10,20 @@ use tracing::{debug, error, info};
 
 use super::runtime::Container;
 
+// Environment consumers disagree on which duplicate PATH to use. Keep
+// the last configured entry, or the container default when none is set.
+fn keep_last_path(env: &mut Vec<CString>) {
+    let is_path = |value: &CString| value.as_bytes().starts_with(b"PATH=");
+    if let Some(last) = env.iter().rposition(is_path) {
+        let mut index = 0;
+        env.retain(|value| {
+            let keep = index == last || !is_path(value);
+            index += 1;
+            keep
+        });
+    }
+}
+
 impl Container {
     pub(crate) fn apply_process_identity_to_current_process(
         identity: &ProcessIdentity,
@@ -219,6 +233,7 @@ impl Container {
             }
         }
 
+        keep_last_path(&mut env);
         let Err(e) = nix::unistd::execve(&program, &args, &env);
         Err(NucleusError::ExecError(format!(
             "Failed to execute {}: {}",
@@ -394,5 +409,26 @@ impl Container {
             )));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn child_path_has_one_value_and_keeps_unrelated_entries() {
+        let mut env = vec![
+            CString::new("PATH=/bin").unwrap(),
+            CString::new("PATH_EXTRA=x").unwrap(),
+        ];
+        keep_last_path(&mut env);
+        assert_eq!(env[0].as_bytes(), b"PATH=/bin");
+        env.push(CString::new("PATH=/other").unwrap());
+        env.push(CString::new("PATH=/tools/bin:/bin").unwrap());
+        keep_last_path(&mut env);
+        assert_eq!(env.len(), 2);
+        assert_eq!(env[0].as_bytes(), b"PATH_EXTRA=x");
+        assert_eq!(env[1].as_bytes(), b"PATH=/tools/bin:/bin");
     }
 }
