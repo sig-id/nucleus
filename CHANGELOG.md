@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 - No unreleased changes.
 
+## [0.9.2] - 2026-12-16
+
+### Fixed
+- Workloads and their child processes now see a single `PATH` on both the
+  native and OCI runtimes. The last configured value wins, and the container
+  default applies when no value is set. This keeps child processes from
+  missing tools on a custom search path (#65).
+
 ## [0.9.1] - 2026-12-12
 
 ### Fixed
