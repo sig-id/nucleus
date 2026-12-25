@@ -6,7 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- No unreleased changes.
+
+### Added
+- Nucleus can be the OCI runtime of Docker, containerd and Podman, for example
+  with `docker run --runtime nucleus`. It accepts runc's `create`, `start`,
+  `state`, `exec`, `kill`, `delete`, `pause`, `resume`, `update`, `ps` and
+  `features`, with cgroupfs and systemd cgroups. In this role the engine's
+  configuration decides about capabilities, seccomp and mounts; the modes of
+  `nucleus run` are unchanged. Settings that cannot be applied are errors.
+- That role covers SELinux labels, 32-bit programs under a seccomp profile,
+  ID-mapped mounts, seccomp user notification, `checkpoint` and `restore`, time
+  namespace offsets, Intel RDT, host network devices, and scheduling settings.
+
+### Changed
+- "Container not found" errors end in "does not exist", the wording container
+  engines recognize.
+
+### Fixed
+- The built-in seccomp profile allows `fork` on x86_64. musl's `fork()` uses that
+  syscall, so every shell in an Alpine-based root filesystem that started a
+  process was killed with `SIGSYS`. Like `vfork`, which was allowed already, it
+  takes no flags and cannot create namespaces.
+- Supplementary groups reach gVisor. Its bundles named them `additional_gids`
+  instead of `additionalGids`, which `runsc` ignores.
+- The README named a `nucleus ps` command that does not exist; the command is
+  `nucleus state`.
 
 ## [0.9.2] - 2026-12-16
 

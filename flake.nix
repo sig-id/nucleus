@@ -410,6 +410,16 @@
             partitions = 1;
             partitionType = "count";
           });
+        } // lib.optionalAttrs (cargoLockExists && pkgs.stdenv.hostPlatform.isLinux) {
+          # These boot VMs, so they need a builder with the kvm feature.
+          oci-engines = import ./nix/tests/oci-engines.nix {
+            inherit pkgs;
+            nucleus = my-crate;
+          };
+          oci-features = import ./nix/tests/oci-features.nix {
+            inherit pkgs;
+            nucleus = my-crate;
+          };
         };
 
         packages = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux { inherit gvisor; } // lib.optionalAttrs cargoLockExists {
@@ -426,7 +436,8 @@
         };
 
         devShells.default = craneLib.devShell {
-          checks = self.checks.${system};
+          # The VM tests' inputs are of no use in a shell.
+          checks = removeAttrs self.checks.${system} [ "oci-engines" "oci-features" ];
 
           OPENSSL_DIR = "${pkgs.openssl.dev}";
           OPENSSL_LIB_DIR = "${pkgs.openssl.out}/lib";

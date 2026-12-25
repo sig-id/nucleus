@@ -15,6 +15,7 @@ pub mod image;
 pub mod isolation;
 pub mod network;
 pub mod oci;
+pub mod oci_runtime;
 pub mod resources;
 pub mod security;
 pub mod telemetry;

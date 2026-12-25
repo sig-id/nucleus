@@ -2263,7 +2263,7 @@ const SYSCALL_TABLE: &[(&str, i64)] = &[
     ("uretprobe", 335),
 ];
 
-pub(super) fn syscall_name_to_number(name: &str) -> Option<i64> {
+pub(crate) fn syscall_name_to_number(name: &str) -> Option<i64> {
     SYSCALL_TABLE
         .iter()
         .find(|(known, _)| *known == name)

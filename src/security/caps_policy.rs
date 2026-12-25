@@ -190,7 +190,7 @@ fn extend_unique(dst: &mut Vec<Capability>, src: &[Capability]) {
 ///
 /// Accepts names with or without the `CAP_` prefix:
 /// - `"NET_BIND_SERVICE"` or `"CAP_NET_BIND_SERVICE"` both work.
-fn parse_capability_name(name: &str) -> Result<Capability> {
+pub(crate) fn parse_capability_name(name: &str) -> Result<Capability> {
     let normalized = name.strip_prefix("CAP_").unwrap_or(name);
     match normalized {
         "CHOWN" => Ok(Capability::CAP_CHOWN),

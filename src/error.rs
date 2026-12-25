@@ -47,7 +47,7 @@ pub enum NucleusError {
     #[error("gVisor runtime error: {0}")]
     GVisorError(String),
 
-    #[error("Container not found: {0}")]
+    #[error("Container not found: {0} does not exist")]
     ContainerNotFound(String),
 
     #[error("Ambiguous container reference: {0}")]
@@ -79,6 +79,10 @@ pub enum NucleusError {
 
     #[error("OCI hook failed: {0}")]
     HookError(String),
+
+    /// Reported by a forked setup process, with its own prefix already.
+    #[error("{0}")]
+    ContainerSetup(String),
 
     #[error("JSON serialization error: {0}")]
     SerdeJsonError(#[from] serde_json::Error),
