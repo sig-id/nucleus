@@ -2267,7 +2267,7 @@ impl OciBundle {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::filesystem::{is_immediate_nix_store_object_path, ROOTFS_STORE_PATHS_FILE};
     use std::os::unix::fs::symlink;
@@ -3020,7 +3020,7 @@ mod tests {
     /// Other tests in this module call `std::env::set_var("PATH", ...)` which
     /// corrupts the process environment. /proc/self/environ is frozen at
     /// process startup so it always reflects the real PATH.
-    fn original_path() -> String {
+    pub(crate) fn original_path() -> String {
         if let Ok(environ) = std::fs::read("/proc/self/environ") {
             for entry in environ.split(|&b| b == 0) {
                 if let Ok(s) = std::str::from_utf8(entry) {
@@ -3054,20 +3054,19 @@ mod tests {
     /// Embeds the original PATH so scripts can find utilities like `cat`/`touch`
     /// even when other tests have corrupted the process PATH.
     fn write_script(path: &std::path::Path, body: &str) {
-        use std::io::Write as IoWrite;
         let bash = find_bash();
         let orig_path = original_path();
         let content = format!("#!{}\nexport PATH='{}'\n{}", bash, orig_path, body);
-        let mut f = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .mode(0o755)
-            .open(path)
+        // Written by another process: a descriptor of ours could be inherited
+        // by whatever other tests fork, keeping the script busy.
+        let status = std::process::Command::new(&bash)
+            .args(["-c", r#"printf %s "$1" > "$0""#])
+            .arg(path)
+            .arg(content)
+            .status()
             .unwrap();
-        f.write_all(content.as_bytes()).unwrap();
-        f.sync_all().unwrap();
-        drop(f);
+        assert!(status.success());
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[test]
@@ -3294,14 +3293,17 @@ mod tests {
             ),
         );
 
-        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
-        let busy_script = hook_script.clone();
-        let busy_handle = std::thread::spawn(move || {
-            let _busy_file = OpenOptions::new().write(true).open(&busy_script).unwrap();
-            ready_tx.send(()).unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        });
-        ready_rx.recv().unwrap();
+        // Held by another process: whatever other tests fork meanwhile would
+        // inherit a descriptor of ours and keep the script busy.
+        let mut holder = std::process::Command::new(find_bash())
+            .args(["-c", r#"exec 9>>"$0"; echo ready; read -t 0.1"#])
+            .arg(&hook_script)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ready = [0; 6];
+        std::io::Read::read_exact(holder.stdout.as_mut().unwrap(), &mut ready).unwrap();
 
         let hook = OciHook {
             path: hook_script.to_string_lossy().to_string(),
@@ -3324,7 +3326,7 @@ mod tests {
             "createRuntime",
             HookWait::Drain,
         );
-        busy_handle.join().unwrap();
+        holder.wait().unwrap();
         result.unwrap();
 
         let written = std::fs::read_to_string(&output_file).unwrap();
@@ -3357,11 +3359,12 @@ mod tests {
     #[test]
     fn test_oci_hook_timeout_kills_and_reaps_child() {
         let mut hook = bash_hook!("echo $$ >&2; while :; do :; done");
-        hook.timeout = Some(1);
+        // Long enough for bash to start on a busy machine.
+        hook.timeout = Some(3);
         let err = OciHooks::execute_hook(&hook, "{}", "test")
             .unwrap_err()
             .to_string();
-        assert!(err.contains("timed out after 1s"), "{err}");
+        assert!(err.contains("timed out after 3s"), "{err}");
 
         // The hook reported its pid on stderr. Signal 0 still reaches a
         // zombie, so "no such process" means it was killed and reaped.
