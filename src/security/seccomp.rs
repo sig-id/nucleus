@@ -60,6 +60,84 @@ impl NativeSeccomp {
         })
     }
 
+    /// The built-in filter for a hardened container of Docker or Podman.
+    ///
+    /// Images are not written for Nucleus, so opt-in calls that ordinary
+    /// servers and runtimes make are allowed. The identity calls grant nothing
+    /// without capabilities, and their own error says more than `ENOSYS`.
+    /// What `nucleus run` kills for gets an error, as under an engine's profile.
+    pub(crate) fn for_engine(allow_jit: bool) -> Result<Self> {
+        let extra = Self::ENGINE_SYSCALLS.map(String::from);
+        let program = SeccompManager::compile_builtin(true, &extra, false, allow_jit)?;
+        const RETURN: u16 = (libc::BPF_RET | libc::BPF_K) as u16;
+        let refuse = |errno: i32| libc::SECCOMP_RET_ERRNO | errno as u32;
+        let newest = SYSCALL_TABLE.iter().map(|&(_, nr)| nr).max().unwrap_or(0);
+        // libc tries new syscalls first and goes without them on ENOSYS only.
+        let mut instructions = vec![
+            // The syscall number is the first field of seccomp_data.
+            ((libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16, 0, 0, 0),
+            (
+                (libc::BPF_JMP | libc::BPF_JGT | libc::BPF_K) as u16,
+                0,
+                1,
+                newest as u32,
+            ),
+            (RETURN, 0, 0, refuse(libc::ENOSYS)),
+        ];
+        instructions.extend(program.iter().map(|i| {
+            let kills = i.code == RETURN && i.k == libc::SECCOMP_RET_KILL_PROCESS;
+            let k = if kills { refuse(libc::EPERM) } else { i.k };
+            (i.code, i.jt, i.jf, k)
+        }));
+        Ok(Self {
+            instructions,
+            log: false,
+            deny_exec_gain: false,
+        })
+    }
+
+    const ENGINE_SYSCALLS: [&'static str; 39] = [
+        "alarm",
+        "epoll_pwait2",
+        "futex_waitv",
+        "getresgid",
+        "getresuid",
+        "inotify_add_watch",
+        "inotify_init",
+        "inotify_init1",
+        "inotify_rm_watch",
+        "ioprio_get",
+        "membarrier",
+        "mincore",
+        "pause",
+        "pidfd_open",
+        "pidfd_send_signal",
+        "recvmmsg",
+        "sendfile",
+        "sendmmsg",
+        "setfsgid",
+        "setfsuid",
+        "setgid",
+        "setgroups",
+        "setpriority",
+        "setregid",
+        "setresgid",
+        "setresuid",
+        "setreuid",
+        "setuid",
+        "sync",
+        "syncfs",
+        "sysinfo",
+        "time",
+        "timer_create",
+        "timer_delete",
+        "timer_getoverrun",
+        "timer_gettime",
+        "timer_settime",
+        "tkill",
+        "rt_tgsigqueueinfo",
+    ];
+
     /// Whether the running kernel provides `PR_SET_MDWE` (Linux 6.3).
     pub fn mdwe_supported() -> bool {
         // SAFETY: PR_GET_MDWE reads a flag of the calling process and takes
@@ -2329,6 +2407,51 @@ mod tests {
         }
         .apply()
         .is_err());
+    }
+
+    #[test]
+    fn engine_filter_allows_no_more_and_never_kills() {
+        use crate::security::seccomp_bpf_tests::{bpf_eval, make_seccomp_data};
+        let arch = make_native_arch();
+        let filter = NativeSeccomp::for_engine(false).unwrap();
+        let program: Vec<_> = filter
+            .instructions
+            .iter()
+            .map(|&(code, jt, jf, k)| seccompiler::sock_filter { code, jt, jf, k })
+            .collect();
+        let eval =
+            |nr: i64, arch, args| bpf_eval(&program, &make_seccomp_data(nr as u32, arch, args));
+        let errno = |e: i32| libc::SECCOMP_RET_ERRNO | e as u32;
+        for name in NativeSeccomp::ENGINE_SYSCALLS {
+            // Some exist only on x86_64.
+            if let Some(nr) = syscall_name_to_number(name) {
+                assert_eq!(eval(nr, arch, [0; 6]), libc::SECCOMP_RET_ALLOW, "{name}");
+            }
+        }
+        for name in ["mount", "ptrace", "bpf", "memfd_create", "keyctl"] {
+            let nr = syscall_name_to_number(name).unwrap();
+            assert_eq!(eval(nr, arch, [0; 6]), errno(libc::EPERM), "{name}");
+        }
+        assert_eq!(eval(4000, arch, [0; 6]), errno(libc::ENOSYS));
+        assert_eq!(
+            eval(libc::SYS_read, 0x4000_0003, [0; 6]),
+            errno(libc::EPERM)
+        );
+        let wx = (libc::PROT_WRITE | libc::PROT_EXEC) as u64;
+        let mapping = [0, 4096, wx, 0, 0, 0];
+        assert_eq!(eval(libc::SYS_mmap, arch, mapping), errno(libc::EACCES));
+        assert!(!filter
+            .instructions
+            .iter()
+            .any(|i| i.0 == 6 && i.3 == libc::SECCOMP_RET_KILL_PROCESS));
+    }
+
+    fn make_native_arch() -> u32 {
+        if cfg!(target_arch = "x86_64") {
+            0xC000_003E
+        } else {
+            0xC000_00B7
+        }
     }
 
     #[test]

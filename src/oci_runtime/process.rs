@@ -1,11 +1,13 @@
 //! Turning the calling process into the container's: terminal, identity,
 //! capabilities, seccomp and finally `execve`. Shared by `create` and `exec`.
 
+use super::harden::Hardening;
+use super::mount_table::MountTable;
 use super::placement;
 use super::seccomp::Filter;
-use super::spec::{Capabilities, Linux, Process};
+use super::spec::{Capabilities, Process, Spec};
 use crate::error::{NucleusError, Result};
-use crate::security::{parse_capability_name, restrict_bounding};
+use crate::security::{parse_capability_name, restrict_bounding, NativeSeccomp};
 use caps::{CapSet, Capability, CapsHashSet};
 use nix::errno::Errno;
 use nix::sys::signal::{SigSet, SigmaskHow};
@@ -81,12 +83,14 @@ pub struct Prepared {
     seccomp: Option<Filter>,
     /// Attributes confining the next `execve`, and what to write to them.
     labels: Vec<(File, String)>,
+    /// What hardening adds, with its syscall filter.
+    hardening: Option<(Hardening, NativeSeccomp)>,
 }
 
 impl Prepared {
     /// Call in the process that will exec: the security attributes belong to
     /// the thread that opens them.
-    pub fn new(process: &Process, seccomp: Option<Filter>) -> Result<Self> {
+    pub fn new(process: &Process, spec: &Spec, seccomp: Option<Filter>) -> Result<Self> {
         let mut labels = Vec::new();
         if !process.apparmor_profile.is_empty() {
             let file = open_attribute("apparmor/exec").or_else(|_| open_attribute("exec"))?;
@@ -95,19 +99,29 @@ impl Prepared {
         if !process.selinux_label.is_empty() {
             labels.push((open_attribute("exec")?, process.selinux_label.clone()));
         }
-        Ok(Self { seccomp, labels })
+        let hardening = match spec.hardening {
+            Some(hardening) => Some((hardening, hardening.filter()?)),
+            None => None,
+        };
+        Ok(Self {
+            seccomp,
+            labels,
+            hardening,
+        })
     }
 
     /// Confine this process as requested and leave it one `execve` away from
-    /// the workload. `listen` hands over the descriptor of a filter that asks
+    /// the workload. `mounts` are the container's, for hardening. `listen` hands over the descriptor of a filter that asks
     /// an agent about syscalls. `gate` runs last, fully confined.
     pub fn exec(
         self,
         process: &Process,
-        linux: &Linux,
+        spec: &Spec,
+        mounts: &MountTable,
         listen: impl FnOnce(OwnedFd) -> Result<()>,
         gate: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
+        let linux = &spec.linux;
         if let Some(scheduler) = &process.scheduler {
             placement::set_scheduler(scheduler)?;
         }
@@ -134,9 +148,17 @@ impl Prepared {
             file.write_all(label.as_bytes())
                 .map_err(|e| exec_err(format!("security label {label:?}"), e))?;
         }
+        // Needs no_new_privs, which hardening always sets, and comes before
+        // the engine's filter, which need not know Landlock.
+        if let Some((hardening, _)) = &self.hardening {
+            hardening.confine_files(mounts)?;
+        }
         // The listener has to reach its agent before `gate`: the runtime that
         // passes it on does not stay until the container starts.
-        let early = |f: &&Filter| !process.no_new_privileges || f.notifies();
+        // Hooks in `gate` run under the filter if the engine left it so, even
+        // though hardening has set no_new_privs since.
+        let first = self.hardening.as_ref().is_some_and(|(h, _)| h.filter_first);
+        let early = |f: &&Filter| !process.no_new_privileges || first || f.notifies();
         let late = self.seccomp.as_ref().filter(|f| !early(f));
         if let Some(filter) = self.seccomp.as_ref().filter(early) {
             if let Some(listener) = filter.install()? {
@@ -158,6 +180,15 @@ impl Prepared {
         unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
         if let Some(filter) = late {
             filter.install()?;
+        }
+        // Last: it does not permit installing another one.
+        if let Some((_, filter)) = &self.hardening {
+            filter.apply().map_err(|e| {
+                exec_err(
+                    "hardening filter (the engine's profile must allow seccomp)",
+                    e,
+                )
+            })?;
         }
         match nix::unistd::execve(&program, &args, &env) {
             Ok(never) => match never {},

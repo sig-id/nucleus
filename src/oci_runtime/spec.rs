@@ -6,6 +6,7 @@
 //! refuses the known features this runtime does not implement, so a container
 //! never starts with a requested restriction silently missing.
 
+use super::harden::Hardening;
 use crate::error::{NucleusError, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,6 +25,10 @@ pub struct Spec {
     pub hooks: Hooks,
     pub annotations: HashMap<String, String>,
     pub linux: Linux,
+    /// Not part of the OCI spec. Whatever a bundle has here is overwritten;
+    /// the field is for the saved state.
+    #[serde(rename = "dev.nucleus.hardening")]
+    pub hardening: Option<Hardening>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -413,13 +418,18 @@ pub fn unsupported(what: impl std::fmt::Display) -> NucleusError {
 }
 
 impl Spec {
-    pub fn load(bundle: &Path) -> Result<Self> {
+    /// Read a bundle's configuration, hardened if it or the caller asks for it.
+    pub fn load(bundle: &Path, hardened: bool) -> Result<Self> {
         let path = bundle.join("config.json");
         let data = std::fs::read(&path)
             .map_err(|e| NucleusError::ConfigError(format!("cannot read {path:?}: {e}")))?;
-        let spec: Spec = serde_json::from_slice(&data)
+        let mut spec: Spec = serde_json::from_slice(&data)
             .map_err(|e| NucleusError::ConfigError(format!("invalid {path:?}: {e}")))?;
         spec.validate()?;
+        spec.hardening = None;
+        if let Some(hardening) = Hardening::requested(hardened, &spec.annotations)? {
+            hardening.restrict(&mut spec)?;
+        }
         Ok(spec)
     }
 

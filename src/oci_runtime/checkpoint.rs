@@ -175,10 +175,22 @@ pub struct CheckpointOptions<'a> {
     pub tcp_skip_in_flight: bool,
 }
 
+/// CRIU does not save Landlock rules, so the restored container would run
+/// without them.
+fn refuse_hardened(spec: &Spec) -> Result<()> {
+    if spec.hardening.is_some() {
+        return Err(err(
+            "hardened containers cannot be checkpointed or restored",
+        ));
+    }
+    Ok(())
+}
+
 pub fn checkpoint(container: &Container, wanted: &CheckpointOptions) -> Result<()> {
     let lock = container.lock()?;
     container.require(&[Status::Running, Status::Paused])?;
     let spec = &container.record.spec;
+    refuse_hardened(spec)?;
     let pid = container.record.pid;
     let mut session = Session::new(wanted.criu, "dump.log", spec)?;
     let options = &mut session.options;
@@ -261,7 +273,8 @@ pub struct RestoreOptions<'a> {
 /// Returns the exit code of the container's init, or 0 when detached.
 pub fn restore(wanted: &RestoreOptions) -> Result<i32> {
     let bundle = container::bundle(wanted.create.bundle)?;
-    let spec = Spec::load(&bundle)?;
+    let spec = Spec::load(&bundle, wanted.create.hardened)?;
+    refuse_hardened(&spec)?;
     mounts::check_sysctls(&spec)?;
     process::check_host_support(spec.process()?, &spec.linux.mount_label)?;
     let mut setup = Setup::new(&wanted.create, &bundle, &spec)?;

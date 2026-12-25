@@ -9,6 +9,8 @@
 //! FIFO until `start` writes to it.
 
 use super::cgroup::{self, Cgroup};
+use super::harden::Hardening;
+use super::mount_table::MountTable;
 use super::placement::{self, RdtClass};
 use super::process::{self, Prepared};
 use super::seccomp::Filter;
@@ -609,9 +611,14 @@ fn abandon(pids: impl IntoIterator<Item = Pid>) {
 }
 
 fn become_namespace_root() -> Result<()> {
-    let denied = fs::read_to_string("/proc/self/setgroups").is_ok_and(|v| v.trim() == "deny");
-    if !denied {
-        nix::unistd::setgroups(&[])?;
+    // Unreadable when joining a container: its /proc does not show us, as only
+    // our children enter its PID namespace. They check again, in `set_identity`.
+    let policy = fs::read_to_string("/proc/self/setgroups").ok();
+    if policy.as_deref().map(str::trim) != Some("deny") {
+        match nix::unistd::setgroups(&[]) {
+            Err(Errno::EPERM) if policy.is_none() => (),
+            result => result?,
+        }
     }
     let (uid, gid) = (Uid::from_raw(0), Gid::from_raw(0));
     setresgid(gid, gid, gid)?;
@@ -759,6 +766,7 @@ pub struct CreateOptions<'a> {
     pub console_socket: Option<&'a Path>,
     pub systemd_cgroup: bool,
     pub new_keyring: bool,
+    pub hardened: bool,
 }
 
 pub fn connect_console(process: &Process, socket: Option<&Path>) -> Result<Option<UnixStream>> {
@@ -790,7 +798,7 @@ pub fn bundle(path: &Path) -> Result<PathBuf> {
 pub fn create(options: &CreateOptions) -> Result<()> {
     validate_id(options.id)?;
     let bundle = bundle(options.bundle)?;
-    let spec = Spec::load(&bundle)?;
+    let spec = Spec::load(&bundle, options.hardened)?;
     let process = spec.process()?;
     mounts::check_sysctls(&spec)?;
     process::check_host_support(process, &spec.linux.mount_label)?;
@@ -1138,8 +1146,8 @@ impl InitContext<'_> {
             Errno::result(unsafe { libc::setdomainname(name.as_ptr().cast(), name.len()) })?;
         }
 
-        let prepared = Prepared::new(self.process, seccomp)?;
-        let root = mounts::prepare(spec, self.bundle, cgroup.as_deref(), self.sources)?;
+        let prepared = Prepared::new(self.process, spec, seccomp)?;
+        let (root, placed) = mounts::prepare(spec, self.bundle, cgroup.as_deref(), self.sources)?;
         if !spec.hooks.prestart.is_empty() || !spec.hooks.create_runtime.is_empty() {
             self.channel.request(&Message::RunHooks)?;
         }
@@ -1148,6 +1156,8 @@ impl InitContext<'_> {
         for hook in &spec.hooks.create_container {
             run_hook(hook, &state("creating"))?;
         }
+        // The container's own /proc takes the place of this one.
+        let own_proc = File::open("/proc/thread-self")?;
         mounts::enter(&root)?;
         drop(root);
         if let Some(console) = console {
@@ -1155,10 +1165,28 @@ impl InitContext<'_> {
             mounts::bind_console(&slave)?;
         }
         mounts::finish(spec)?;
+        let table = || -> Result<MountTable> {
+            let file = nix::fcntl::openat(
+                &own_proc,
+                "mountinfo",
+                nix::fcntl::OFlag::O_RDONLY | nix::fcntl::OFlag::O_CLOEXEC,
+                Mode::empty(),
+            )?;
+            let mut data = Vec::new();
+            File::from(file).read_to_end(&mut data)?;
+            MountTable::parse(&data)
+        };
+        let mounts = if spec.hardening.is_some() {
+            mounts::seal(spec, &table()?, &placed)?;
+            table()?
+        } else {
+            MountTable::default()
+        };
+        drop(own_proc);
         process::reopen_null_stdio()?;
 
         let listen = |fd: OwnedFd| self.channel.request(&Message::Listener(fd.as_raw_fd()));
-        prepared.exec(self.process, &spec.linux, listen, || {
+        prepared.exec(self.process, spec, &mounts, listen, || {
             self.channel.send(&Message::Ready)?;
             // `start` writes one byte. Until then the container is `created`.
             fifo.read_exact(&mut [0])?;
@@ -1210,6 +1238,7 @@ pub struct ExecOptions<'a> {
     pub console_socket: Option<&'a Path>,
     pub detach: bool,
     pub new_keyring: bool,
+    pub hardened: bool,
 }
 
 impl Container {
@@ -1217,6 +1246,17 @@ impl Container {
     /// soon as it runs when detached.
     pub fn exec(&self, process: &Process, options: &ExecOptions) -> Result<i32> {
         process.validate()?;
+        let mut process = process.clone();
+        if self.record.spec.hardening.is_some() {
+            // `docker exec --privileged` asks for more than the container has.
+            Hardening::restrict_process(&mut process);
+        } else if options.hardened {
+            return Err(NucleusError::ConfigError(format!(
+                "--hardened, but container {} was created without it; create it again",
+                self.record.id
+            )));
+        }
+        let process = &process;
         process::check_host_support(process, "")?;
         self.require(&[Status::Created, Status::Running])?;
         let spec = &self.record.spec;
@@ -1237,6 +1277,11 @@ impl Container {
                 join |= *flag;
             }
         }
+        // Read from outside, where the container has no say in it.
+        let mounts = match spec.hardening {
+            Some(_) => MountTable::parse(&fs::read(format!("/proc/{init}/mountinfo"))?)?,
+            None => MountTable::default(),
+        };
         // Only after pinning init and reading its namespaces is this check
         // proof that they are the container's.
         self.require(&[Status::Created, Status::Running])?;
@@ -1265,9 +1310,9 @@ impl Container {
                 if let Some(console) = console {
                     process::setup_terminal(process, console)?;
                 }
-                let prepared = Prepared::new(process, seccomp)?;
+                let prepared = Prepared::new(process, spec, seccomp)?;
                 let listen = |fd: OwnedFd| theirs.request(&Message::Listener(fd.as_raw_fd()));
-                prepared.exec(process, &spec.linux, listen, || {
+                prepared.exec(process, spec, &mounts, listen, || {
                     theirs.send(&Message::Ready)
                 })
             })?;

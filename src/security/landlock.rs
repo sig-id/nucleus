@@ -10,8 +10,8 @@ use tracing::{debug, info, warn};
 /// ABI 6 adds signal and abstract Unix socket scoping.
 pub(super) const TARGET_ABI: ABI = ABI::V6;
 
-/// Query the active LSM, independent of the crate's compatibility fallback.
-pub(super) fn require_abi(min: u8) -> Result<()> {
+/// The active LSM's version, independent of the crate's compatibility fallback.
+pub(crate) fn landlock_abi() -> Result<i32> {
     // LANDLOCK_CREATE_RULESET_VERSION takes a null attribute and zero size.
     let version = unsafe {
         libc::syscall(
@@ -27,6 +27,11 @@ pub(super) fn require_abi(min: u8) -> Result<()> {
             std::io::Error::last_os_error()
         )));
     }
+    Ok(version as i32)
+}
+
+pub(super) fn require_abi(min: u8) -> Result<()> {
+    let version = landlock_abi()?;
     if version < min.into() {
         return Err(NucleusError::LandlockError(format!(
             "Kernel Landlock ABI {version} is below required ABI {min}"
