@@ -18,8 +18,8 @@ const BPF_PROG_ATTACH: u32 = 8;
 const BPF_PROG_TYPE_CGROUP_DEVICE: u32 = 15;
 const BPF_CGROUP_DEVICE: u32 = 6;
 const BPF_F_ALLOW_MULTI: u32 = 2;
-const BPF_DEVCG_DEV_BLOCK: u32 = 1;
-const BPF_DEVCG_DEV_CHAR: u32 = 2;
+pub(crate) const BPF_DEVCG_DEV_BLOCK: u32 = 1;
+pub(crate) const BPF_DEVCG_DEV_CHAR: u32 = 2;
 
 /// A single device allowlist entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,7 +84,7 @@ pub fn base_device_specs(include_tty: bool) -> Vec<DeviceAllowSpec> {
 /// Linux UAPI `struct bpf_insn`. The two register numbers share one byte.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct BpfInsn {
+pub(crate) struct BpfInsn {
     code: u8,
     regs: u8,
     off: i16,
@@ -92,7 +92,7 @@ struct BpfInsn {
 }
 
 impl BpfInsn {
-    const fn new(code: u8, dst: u8, src: u8, off: i16, imm: i32) -> Self {
+    pub(crate) const fn new(code: u8, dst: u8, src: u8, off: i16, imm: i32) -> Self {
         let regs = if cfg!(target_endian = "little") {
             dst | (src << 4)
         } else {
@@ -104,6 +104,24 @@ impl BpfInsn {
             off,
             imm,
         }
+    }
+
+    /// Set the offset of a jump instruction; other instructions keep theirs.
+    pub(crate) fn skip_if_jump(&mut self, off: i16) {
+        if matches!(self.code & 0x07, 0x05 | 0x06) {
+            self.off = off;
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn parts(&self) -> (u8, u8, u8, i16, i32) {
+        let (low, high) = (self.regs & 0xf, self.regs >> 4);
+        let (dst, src) = if cfg!(target_endian = "little") {
+            (low, high)
+        } else {
+            (high, low)
+        };
+        (self.code, dst, src, self.off, self.imm)
     }
 }
 
@@ -206,7 +224,7 @@ pub fn install_device_allowlist(
     }
 }
 
-fn load_device_program(prog: &[BpfInsn]) -> Result<OwnedFd> {
+pub(crate) fn load_device_program(prog: &[BpfInsn]) -> Result<OwnedFd> {
     // A fixed verifier log can cause ENOSPC even for valid programs on older
     // kernels. Request diagnostics only after a load fails.
     try_load_device_program(prog, &mut []).or_else(|err| {
@@ -253,7 +271,7 @@ fn try_load_device_program(prog: &[BpfInsn], log: &mut [u8]) -> std::io::Result<
     Ok(unsafe { OwnedFd::from_raw_fd(ret as RawFd) })
 }
 
-fn attach_program(cgroup_fd: RawFd, prog_fd: RawFd) -> Result<()> {
+pub(crate) fn attach_program(cgroup_fd: RawFd, prog_fd: RawFd) -> Result<()> {
     let attr = BpfAttachAttr {
         target_fd: cgroup_fd as u32,
         attach_bpf_fd: prog_fd as u32,

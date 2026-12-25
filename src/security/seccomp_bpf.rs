@@ -443,14 +443,14 @@ fn build_syscall_chain(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use seccompiler::{SeccompCmpArgLen, SeccompCmpOp, SeccompCondition};
 
     const AUDIT_ARCH_X86_64: u32 = 62 | 0x8000_0000 | 0x4000_0000;
 
     /// Minimal software BPF interpreter for testing seccomp programs.
-    fn bpf_eval(prog: &[sock_filter], data: &[u8]) -> u32 {
+    pub(crate) fn bpf_eval(prog: &[sock_filter], data: &[u8]) -> u32 {
         let mut a: u32 = 0;
         let mut x: u32 = 0;
         let mut mem: [u32; 16] = [0; 16];
@@ -556,7 +556,7 @@ mod tests {
     }
 
     /// Build a seccomp_data byte array for testing.
-    fn make_seccomp_data(nr: u32, arch: u32, args: [u64; 6]) -> Vec<u8> {
+    pub(crate) fn make_seccomp_data(nr: u32, arch: u32, args: [u64; 6]) -> Vec<u8> {
         let mut data = vec![0u8; 64];
         data[0..4].copy_from_slice(&nr.to_ne_bytes());
         data[4..8].copy_from_slice(&arch.to_ne_bytes());

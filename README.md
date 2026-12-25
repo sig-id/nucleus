@@ -95,13 +95,19 @@ noise rather than a guaranteed speedup.
 
 ## Relationship to Docker
 
-Nucleus is **not** a drop-in Docker replacement, nor a strict subset of Docker.
-The feature sets overlap, but each tool does things the other does not. Nucleus is
-a hardened sandbox runtime (closer in spirit to `runc`/`gVisor`) that also does
-lightweight, declarative single-host orchestration. It drops Docker's build DSL,
-registry, and distribution workflow in exchange for deeper isolation, policy,
-and reproducibility. Local signed image snapshots are available, but they are
-not Docker/OCI images.
+Nucleus relates to Docker in two ways:
+
+- **As Docker's runtime.** Nucleus implements the OCI runtime command line, so
+  Docker, containerd and Podman can use it in place of `runc` or `crun`. Images,
+  builds, networks, volumes and Compose stay with the engine and work as before.
+  See [Using Nucleus with Docker and Podman](#using-nucleus-with-docker-and-podman).
+- **On its own.** `nucleus run` is a hardened sandbox runtime that also does
+  lightweight, declarative single-host orchestration. It is **not** a
+  replacement for the `docker` command: it has no build DSL, registry or
+  distribution workflow, in exchange for deeper isolation, policy and
+  reproducibility. Local signed image snapshots are not Docker/OCI images.
+
+The table compares Docker with Nucleus on its own.
 
 | Capability | Docker | Nucleus |
 |---|---|---|
@@ -119,9 +125,9 @@ not Docker/OCI images.
 | Verification | — | TLA+ specs + model-based tests across subsystems |
 | Default hardening | ~300 syscalls, some caps kept | All caps dropped, small seccomp allowlist, up to 8 namespaces |
 
-If your mental model is "run my Docker image instead of `docker run`," it will
-not fit: there is no Dockerfile, registry, pull/push lifecycle, or implicit
-persistent state. Nucleus images are local signed snapshots or Nix-built
+To run Docker images, use Nucleus as Docker's runtime. `nucleus run` has no
+Dockerfile, registry, pull/push lifecycle, or implicit persistent state. Its
+images are local signed snapshots or Nix-built
 manifests over Nix rootfs closures. If your model is "run untrusted or ephemeral
 workloads with stronger, auditable isolation," that is the target.
 
@@ -166,6 +172,7 @@ The Cargo package name is `nucleus-container`; it installs the `nucleus` binary.
 
 ## Recent Features
 
+- **OCI runtime for Docker and Podman** – `docker run --runtime nucleus` and `podman --runtime nucleus` run ordinary images. See [Using Nucleus with Docker and Podman](#using-nucleus-with-docker-and-podman).
 - **GPU passthrough** – `--gpu auto|nvidia|amd|intel|all` binds host GPU device nodes into `/dev`, installs a cgroup v2 device allowlist (`BPF_PROG_TYPE_CGROUP_DEVICE`), relaxes the seccomp `ioctl` filter for vendor driver ioctls, and bind-mounts driver support files. Explicit device selection, NVIDIA env vars, and a programmatic `gpu` config document field are supported. See [spec/gpu-passthrough.md](spec/gpu-passthrough.md).
 - **Local signed image snapshots** – Native overlay-backed containers can be committed, verified, inspected, loaded, and run as thin image directories over a Nix rootfs base.
 - **Privilege drop for services** – `--user`, `--group`, and `--additional-group` now apply a real post-setup workload identity in both the native runtime and gVisor.
@@ -954,10 +961,10 @@ nucleus compose down -f topology.toml
 
 ```bash
 # List running containers
-nucleus ps
+nucleus state
 
 # List all containers (including stopped)
-nucleus ps --all
+nucleus state --all
 
 # Show resource usage statistics
 nucleus stats
@@ -1387,16 +1394,79 @@ mitos/libghostty are expected to parse and render the raw stream. Window resizin
 uses PTY window-size ioctls; foreground SIGWINCH is also forwarded to the
 container process.
 
-## OCI Support
+## Using Nucleus with Docker and Podman
 
-Nucleus is not a generic external OCI runtime. For gVisor execution it generates an OCI bundle layout and `config.json` that follow the OCI runtime-spec fields Nucleus uses in practice.
+Register the binary with the engine. For Docker, in `/etc/docker/daemon.json`:
+
+```json
+{
+  "runtimes": { "nucleus": { "path": "/usr/local/bin/nucleus" } }
+}
+```
+
+Restart Docker, then select it per container with
+`docker run --runtime nucleus ...` (`runtime: nucleus` in a Compose file), or for
+every container with `"default-runtime": "nucleus"`. On NixOS:
+
+```nix
+virtualisation.docker.daemon.settings.runtimes.nucleus.path = "${nucleus}/bin/nucleus";
+```
+
+Podman takes the path directly: `podman --runtime /usr/local/bin/nucleus run ...`.
+To make it permanent, use `containers.conf`. Podman only reads structured errors
+from runtimes listed in `runtime_supports_json`; without that entry a missing
+command in `podman exec` exits with 255 instead of 127, under any runtime:
+
+```toml
+[engine]
+runtime = "nucleus"
+runtime_supports_json = ["crun", "runc", "nucleus"]
+
+[engine.runtimes]
+nucleus = ["/usr/local/bin/nucleus"]
+```
+
+**In this role the engine owns the policy.** Nucleus applies the mounts,
+capabilities, seccomp profile, AppArmor profile, device rules and limits from the
+engine's `config.json`, which is about the isolation `runc` provides. The stricter
+defaults of `nucleus run` (all capabilities dropped, Landlock, the small syscall
+allowlist, denied egress) do not apply, because ordinary images need more than
+they allow. Tighten containers with the engine's own options, such as
+`--cap-drop ALL --security-opt no-new-privileges --read-only`.
+
+Requirements: Linux 5.14 or later and cgroup v2. With the systemd cgroup driver,
+which is the default of both engines, `busctl` must be in the engine's `PATH`.
+
+A setting Nucleus cannot apply fails the container instead of being ignored.
+
+| Feature | Notes |
+|---|---|
+| SELinux | Process and mount labels, as with `container-selinux` policy. Install the binary with the type `container_runtime_exec_t` |
+| 32-bit programs | i386 on x86_64 and ARM EABI on aarch64, each under the seccomp rules for its own syscall numbers. x32 is refused |
+| ID-mapped mounts | `idmap` and `ridmap`, with the mount's own mappings or the container's |
+| Seccomp notification | `SCMP_ACT_NOTIFY` with a `listenerPath`, except for `write` and as the default action |
+| Checkpoint and restore | Needs CRIU in the engine's `PATH` and root. `docker checkpoint` also needs the daemon's `experimental` option |
+| Others | Time namespace offsets, schedulers, I/O priorities, NUMA policy, CPU affinity, execution domain, host network devices, Intel RDT |
+
+Not supported:
+
+- cgroup v1. Distributions that default to it mostly ship kernels older than the
+  required 5.14.
+- Containers without a mount namespace of their own. Their mounts would appear on
+  the host.
+- Lazy page migration and page servers for checkpoints.
+- `org.systemd.property.*` annotations, which are ignored.
+
+## OCI Bundles For gVisor
+
+For gVisor execution Nucleus generates an OCI bundle layout and `config.json` that follow the OCI runtime-spec fields it uses in practice.
 
 - `process`: args, env, cwd, `noNewPrivileges`, terminal settings, rlimits, and `process.user` (`uid`, `gid`, `additionalGids`)
 - `root` and `mounts`: read-only rootfs plus bind, tmpfs, and secret mounts
 - `linux`: namespaces, cgroup path, resource limits, uid/gid mappings, masked paths, readonly paths, devices, seccomp, and sysctls
 - `annotations`: runtime metadata passed through to the bundle
 
-That OCI path is the contract used with `runsc`. The native runtime uses Nucleus's direct Linux setup path rather than exposing a separate OCI CLI surface.
+That OCI path is the contract used with `runsc`. The native runtime of `nucleus run` uses Nucleus's direct Linux setup path and generates no bundle.
 
 Configure lifecycle hooks explicitly with `nucleus create --hooks`. Hooks receive
 OCI state JSON on stdin and only the environment supplied in their hook entry.
@@ -1484,6 +1554,7 @@ nucleus/
 │   │   ├── seccomp_trace.rs     # Seccomp trace mode (syscall recording)
 │   │   ├── seccomp_generate.rs  # Profile generator from traces
 │   │   └── policy.rs            # Shared policy infrastructure (SHA-256, TOML/JSON loaders)
+│   ├── oci_runtime/    # OCI runtime for Docker, containerd and Podman
 │   ├── network/        # Networking (none/host/bridge), egress policy
 │   ├── topology/       # Multi-container topology (Compose equivalent)
 │   │   ├── config.rs   # TOML topology config (services, networks, volumes)

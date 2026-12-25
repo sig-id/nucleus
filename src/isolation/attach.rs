@@ -593,6 +593,8 @@ mod tests {
                 "isolation::attach::tests::timed_probe_cleans_up_descendants",
             ])
             .env(FIXTURE, &marker)
+            // Other tests change PATH, and the fixture needs to find sleep.
+            .env("PATH", crate::oci::tests::original_path())
             .spawn()
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);

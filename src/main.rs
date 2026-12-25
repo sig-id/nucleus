@@ -611,6 +611,11 @@ fn long_version() -> &'static str {
 #[derive(Parser, Debug)]
 #[command(name = "nucleus", version, long_version = long_version())]
 #[command(about = "Extremely lightweight Docker alternative for agents", long_about = None)]
+#[command(
+    after_help = "As an OCI runtime for Docker, containerd and Podman, nucleus also accepts:\n  \
+    create --bundle DIR ID, start, state, exec, kill, delete, pause, resume,\n  \
+    update, ps, features"
+)]
 struct Cli {
     /// Root directory for state storage (overrides default)
     #[arg(long, global = true)]
@@ -1939,6 +1944,11 @@ fn resolve_rootfs_argument(
 }
 
 fn main() -> ExitCode {
+    // Container engines address Nucleus as an OCI runtime with runc's command
+    // line, which overlaps with ours; see `nucleus::oci_runtime`.
+    if let Some(code) = nucleus::oci_runtime::dispatch(std::env::args_os().collect()) {
+        return exit_code_from_i32(code);
+    }
     match try_main() {
         Ok(code) => exit_code_from_i32(code),
         Err(err) => {

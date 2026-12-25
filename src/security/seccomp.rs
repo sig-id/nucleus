@@ -224,16 +224,14 @@ impl SeccompManager {
             libc::SYS_semctl,
             libc::SYS_semtimedop,
             // Process management
-            // fork intentionally excluded – modern glibc/musl use clone(), which
-            // has namespace-flag filtering. Removing SYS_fork forces all forks
-            // through the filtered clone path (defense-in-depth against fork bombs
-            // and unfiltered namespace creation).
-            //
-            // vfork cannot be redirected the same way: libc issues the raw
-            // syscall directly (dash and other shells use it for subshell
-            // spawning), and unlike clone it takes no flags, so it cannot
-            // create namespaces. Fork bombs stay bounded by the pids cgroup
-            // controller. Only x86_64 has a vfork entry in the syscall table.
+            // fork and vfork take no flags, so unlike clone they cannot create
+            // namespaces and need no argument filter. libc issues both as raw
+            // syscalls: musl's fork() is SYS_fork on x86_64, so denying it
+            // kills every Alpine shell that spawns a process, and dash uses
+            // vfork for subshells. Fork bombs stay bounded by the pids cgroup
+            // controller. Only x86_64 has these entries in the syscall table.
+            #[cfg(target_arch = "x86_64")]
+            libc::SYS_fork,
             #[cfg(target_arch = "x86_64")]
             libc::SYS_vfork,
             libc::SYS_execve,
@@ -2196,6 +2194,8 @@ const SYSCALL_TABLE: &[(&str, i64)] = &[
     ("mount_setattr", libc::SYS_mount_setattr),
     ("open_tree", libc::SYS_open_tree),
     ("open_tree_attr", 467),
+    ("file_getattr", 468),
+    ("file_setattr", 469),
     ("move_mount", libc::SYS_move_mount),
     ("fsopen", libc::SYS_fsopen),
     ("fsconfig", libc::SYS_fsconfig),
@@ -2265,7 +2265,7 @@ const SYSCALL_TABLE: &[(&str, i64)] = &[
     ("uretprobe", 335),
 ];
 
-pub(super) fn syscall_name_to_number(name: &str) -> Option<i64> {
+pub(crate) fn syscall_name_to_number(name: &str) -> Option<i64> {
     SYSCALL_TABLE
         .iter()
         .find(|(known, _)| *known == name)
@@ -2659,17 +2659,17 @@ mod tests {
         let net = SeccompManager::network_mode_syscalls(true);
 
         // Include argument-filtered syscalls in the complete policy counts.
-        // vfork is x86_64-only in the syscall table. #45 grew the counts
+        // fork and vfork are x86_64-only in the syscall table. #45 grew the counts
         // twice: sendto/recvfrom/sendmsg/recvmsg are argument-filtered in
         // every network mode (+4 offline), and DEFAULT_COMPATIBILITY_SYSCALLS
         // joined the base list (+13 on x86_64 with capget; utimes, utime, futimesat and
         // creat do not exist on the generic syscall table, so +9 elsewhere).
         #[cfg(target_arch = "x86_64")]
-        const BASE_COUNT: usize = 181;
+        const BASE_COUNT: usize = 182;
         #[cfg(not(target_arch = "x86_64"))]
         const BASE_COUNT: usize = 176;
         #[cfg(target_arch = "x86_64")]
-        const FULL_COUNT_OFFLINE: usize = 197;
+        const FULL_COUNT_OFFLINE: usize = 198;
         #[cfg(not(target_arch = "x86_64"))]
         const FULL_COUNT_OFFLINE: usize = 192;
         assert_eq!(base.len(), BASE_COUNT);
@@ -2681,7 +2681,7 @@ mod tests {
             FULL_COUNT_OFFLINE
         );
         #[cfg(target_arch = "x86_64")]
-        const FULL_COUNT_NETWORK: usize = 203;
+        const FULL_COUNT_NETWORK: usize = 204;
         #[cfg(not(target_arch = "x86_64"))]
         const FULL_COUNT_NETWORK: usize = 198;
         assert_eq!(
@@ -2778,15 +2778,13 @@ mod tests {
         let base = SeccompManager::base_allowed_syscalls();
         // chown/fchown/lchown/fchownat: allowed – safe after CAP_CHOWN/CAP_FOWNER drop
         // mlock/munlock: allowed – needed by databases, bounded by RLIMIT_MEMLOCK
-        // vfork: allowed on x86_64 – libc issues the raw syscall directly and
-        // it cannot create namespaces (no flags argument); see the base
-        // allowlist rationale. fork stays excluded to force modern libc
-        // through the argument-filtered clone path.
+        // fork/vfork: allowed on x86_64 – libc issues the raw syscalls directly
+        // and they cannot create namespaces (no flags argument); see the base
+        // allowlist rationale.
         let removed = [
             libc::SYS_sync,
             libc::SYS_syncfs,
             libc::SYS_mincore,
-            libc::SYS_fork,
             libc::SYS_tkill,
             // io_uring: large attack surface, many CVEs – require custom profile
             libc::SYS_io_uring_setup,
@@ -2801,6 +2799,16 @@ mod tests {
                 syscall
             );
         }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn musl_fork_is_allowed_while_namespace_clones_stay_filtered() {
+        let base = SeccompManager::base_allowed_syscalls();
+        assert!(base.contains(&libc::SYS_fork));
+        assert!(base.contains(&libc::SYS_vfork));
+        assert!(!base.contains(&libc::SYS_clone));
+        assert!(!base.contains(&libc::SYS_clone3));
     }
 
     #[test]

@@ -47,6 +47,7 @@ const VETH_INFO_PEER: u16 = 1;
 // IFA_* (address attributes)
 const IFA_ADDRESS: u16 = 1;
 const IFA_LOCAL: u16 = 2;
+const IFA_LABEL: u16 = 3;
 
 // RTA_* (route attributes)
 const RTA_GATEWAY: u16 = 5;
@@ -481,6 +482,76 @@ pub fn set_link_netns(name: &str, ns: &std::fs::File) -> Result<()> {
     msg.put_attr_u32(IFLA_NET_NS_FD, std::os::fd::AsRawFd::as_raw_fd(ns) as u32);
     sock.request(&mut msg)
         .map_err(|e| NucleusError::NetworkError(format!("move link {name} into pinned netns: {e}")))
+}
+
+/// Hand a link to another network namespace, under `new_name` there, with its
+/// permanent global addresses. The kernel drops those, and the link's up
+/// state, on the way.
+pub fn give_link(name: &str, new_name: &str, ns: &std::fs::File) -> Result<()> {
+    use nix::sched::{setns, CloneFlags};
+    use std::os::fd::AsRawFd;
+    let fail = |what: &str, e: &dyn std::fmt::Display| {
+        NucleusError::NetworkError(format!("network device {name:?}: {what}: {e}"))
+    };
+    let index = ifindex(name)?;
+    let mut sock = NlSocket::open()?;
+    let mut dump = NlMsg::new(RTM_GETADDR, NLM_F_REQUEST | NLM_F_DUMP);
+    dump.put_ifaddrmsg(libc::AF_UNSPEC as u8, 0, 0);
+    let addresses: Vec<Vec<u8>> = sock
+        .dump(&mut dump)?
+        .into_iter()
+        .filter(|m| {
+            // ifaddrmsg: family, prefix length, flags, scope, index.
+            m.get(NLMSGHDR_LEN..NLMSGHDR_LEN + IFADDRMSG_LEN)
+                .is_some_and(|h| {
+                    h[2] & libc::IFA_F_PERMANENT as u8 != 0
+                        && h[3] == RT_SCOPE_UNIVERSE
+                        && h[4..8] == index.to_ne_bytes()
+                })
+        })
+        .collect();
+
+    let mut msg = NlMsg::new(RTM_NEWLINK, NLM_F_REQUEST | NLM_F_ACK);
+    msg.put_ifinfomsg(0, index as i32, 0, 0);
+    msg.put_attr_u32(IFLA_NET_NS_FD, ns.as_raw_fd() as u32);
+    msg.put_attr_str(IFLA_IFNAME, new_name);
+    sock.request(&mut msg).map_err(|e| fail("move", &e))?;
+
+    let own = std::fs::File::open("/proc/thread-self/ns/net")?;
+    setns(ns, CloneFlags::CLONE_NEWNET).map_err(|e| fail("enter namespace", &e))?;
+    let configure = || -> Result<()> {
+        let index = ifindex(new_name)?;
+        let mut sock = NlSocket::open()?;
+        for address in &addresses {
+            let mut msg = NlMsg::new(
+                RTM_NEWADDR,
+                NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL,
+            );
+            let start = msg.buf.len();
+            let attributes = NLMSGHDR_LEN + IFADDRMSG_LEN;
+            msg.buf
+                .extend_from_slice(&address[NLMSGHDR_LEN..attributes]);
+            msg.buf[start + 4..start + 8].copy_from_slice(&index.to_ne_bytes());
+            let mut rest = &address[attributes..];
+            while rest.len() >= NLA_HDR_LEN {
+                let length = u16::from_ne_bytes([rest[0], rest[1]]) as usize;
+                if length < NLA_HDR_LEN || length > rest.len() {
+                    break;
+                }
+                // The label is the old name; the kernel fills in the new one.
+                let kind = u16::from_ne_bytes([rest[2], rest[3]]);
+                if kind != IFA_LABEL {
+                    msg.put_attr(kind, &rest[NLA_HDR_LEN..length]);
+                }
+                rest = &rest[align4(length).min(rest.len())..];
+            }
+            sock.request(&mut msg).map_err(|e| fail("address", &e))?;
+        }
+        set_link_up(new_name)
+    };
+    let result = configure();
+    setns(&own, CloneFlags::CLONE_NEWNET).map_err(|e| fail("leave namespace", &e))?;
+    result
 }
 
 /// Add an IPv4 address to a link.

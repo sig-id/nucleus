@@ -315,7 +315,7 @@ fn process_caps() -> Result<ProcessCaps> {
     })
 }
 
-fn restrict_bounding(keep: &[Capability]) -> Result<()> {
+pub(crate) fn restrict_bounding(keep: &[Capability]) -> Result<()> {
     let allowed = cap_mask(keep);
     let mut remove = kernel_masks()?.0 & !allowed;
     while remove != 0 {
