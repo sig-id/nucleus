@@ -83,7 +83,11 @@ pub struct OciProcess {
 pub struct OciUser {
     pub uid: u32,
     pub gid: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "additionalGids",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub additional_gids: Option<Vec<u32>>,
 }
 
@@ -309,9 +313,6 @@ pub struct OciIntelRdt {
     pub mem_bw_schema: Option<String>,
 }
 
-/// A single OCI lifecycle hook entry.
-///
-/// Spec: <https://github.com/opencontainers/runtime-spec/blob/main/config.md#posix-platform-hooks>
 /// Where a hook's path resolves and whose owners can be verified there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum HookNamespace {
@@ -470,6 +471,9 @@ pub(crate) struct PreparedHook {
     identity: (u64, u64),
 }
 
+/// A single OCI lifecycle hook entry.
+///
+/// Spec: <https://github.com/opencontainers/runtime-spec/blob/main/config.md#posix-platform-hooks>
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OciHook {
     /// Absolute path to the hook binary.
@@ -2820,6 +2824,10 @@ mod tests {
         assert_eq!(config.process.user.uid, 1001);
         assert_eq!(config.process.user.gid, 1002);
         assert_eq!(config.process.user.additional_gids, Some(vec![1003, 1004]));
+
+        // runsc reads the spec's key and ignores any other spelling.
+        let user = serde_json::to_value(&config.process.user).unwrap();
+        assert_eq!(user["additionalGids"], serde_json::json!([1003, 1004]));
     }
 
     #[test]
