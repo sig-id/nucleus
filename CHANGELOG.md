@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-25
+
 ### Added
 - Nucleus can be the OCI runtime of Docker, containerd and Podman, for example
   with `docker run --runtime nucleus`. It accepts runc's `create`, `start`,
