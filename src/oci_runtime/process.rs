@@ -161,7 +161,12 @@ impl Prepared {
         }
         match nix::unistd::execve(&program, &args, &env) {
             Ok(never) => match never {},
-            Err(e) => Err(exec_err(format!("exec {:?}", process.args[0]), e)),
+            Err(e) => {
+                // The report of this may find nobody listening.
+                // SAFETY: only ignores the signal again.
+                unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
+                Err(exec_err(format!("exec {:?}", process.args[0]), e))
+            }
         }
     }
 }

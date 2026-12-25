@@ -97,7 +97,7 @@ pkgs.testers.runNixOSTest {
                         "nucleus delete raw")
         return machine.succeed("cat /b/out").strip()
 
-    machine.succeed("docker run --name odd test sh -c 'mkdir -m 700 /root /private; mkdir -m 755 /state; ln -s /gone/file /dangling; echo nothing > /bad; chmod +x /bad; ln -s ../mem /dev/x'",
+    machine.succeed("docker run --name odd test sh -c 'mkdir -m 700 /root /private; mkdir -m 755 /state; ln -s /gone/file /dangling; echo nothing > /bad; chmod +x /bad; ln -s /state /linked'",
                     "docker commit odd odd", "docker rm odd")
 
     with subtest("images with odd permissions, links and programs start as under runc"):
@@ -133,6 +133,8 @@ pkgs.testers.runNixOSTest {
         expect(machine.succeed(limits), "0 25000 50000")
         machine.succeed("docker update --cpu-quota 40000 lim")
         expect(machine.succeed(limits), "0 40000 50000")
+        machine.succeed("docker update --memory-swap 128m lim")
+        expect(machine.succeed("docker exec lim cat /sys/fs/cgroup/memory.swap.max"), "33554432")
         machine.succeed("docker rm -f lim")
 
     with subtest("no executable memfds"):
@@ -183,7 +185,7 @@ pkgs.testers.runNixOSTest {
         expect(machine.succeed("docker inspect -f '{{.State.Running}}' bridged"), "true")
         machine.succeed("docker rm -f bridged")
 
-        machine.succeed(f"docker run -d --name saved --network host -v /shared:/s test sh -c 'mkdir /w; echo up > /w/index.html; httpd -p 8099 -h /w; {counter}'")
+        machine.succeed(f"docker run -d --name saved --network host -v /shared:/linked/s odd sh -c 'mkdir /w; echo up > /w/index.html; httpd -p 8099 -h /w; {counter}'")
         machine.wait_until_succeeds("test $(docker exec saved cat /count) -gt 10", timeout=20)
         machine.succeed("docker checkpoint create saved two")
         machine.wait_until_succeeds("test $(docker inspect -f '{{.State.Running}}' saved) = false", timeout=10)
@@ -195,7 +197,7 @@ pkgs.testers.runNixOSTest {
         resumed = int(machine.succeed("docker exec saved cat /count"))
         assert saved < resumed < saved + 200, f"{saved} -> {resumed}"
         expect(machine.succeed("curl -fs http://127.0.0.1:8099/"), "up")
-        machine.succeed("docker exec saved test -d /s", "docker rm -f saved")
+        machine.succeed("docker exec saved test -d /state/s", "docker rm -f saved")
 
     with subtest("podman checkpoint, exported and imported as another container"):
         machine.succeed(f"{podman} run -d {unconfined} --name p test sh -c '{counter}'")
@@ -221,7 +223,7 @@ pkgs.testers.runNixOSTest {
         def change(spec):
             spec["linux"]["netDevices"] = {"dummy7": {"name": "inside"}}
         out = bundle(change, "ip -o addr show dev inside", "ip link add dummy7 type dummy && ip addr add 10.9.8.7/24 dev dummy7 && ip addr add fd00:9::7/64 dev dummy7 nodad && ip link set dummy7 up")
-        assert "10.9.8.7/24" in out and "fd00:9::7/64" in out, out
+        assert "10.9.8.7/24" in out and "fd00:9::7/64" in out and "dummy7" not in out, out
 
     with subtest("seccomp agents decide about syscalls"):
         for nnp in (False, True):
@@ -231,12 +233,19 @@ pkgs.testers.runNixOSTest {
                 spec["process"]["noNewPrivileges"] = nnp
                 spec["linux"]["seccomp"] = {
                     "defaultAction": "SCMP_ACT_ALLOW", "listenerPath": "/run/agent.sock", "listenerMetadata": "hello",
-                    "syscalls": [{"names": ["mkdir", "mkdirat"], "action": "SCMP_ACT_NOTIFY"}]}
+                    "syscalls": [{"names": ["mkdir", "mkdirat"], "action": "SCMP_ACT_NOTIFY"}, {"names": ["sendto"], "action": "SCMP_ACT_NOTIFY"}]}
             expect(bundle(change, "mkdir /made && echo claimed; test -e /made || echo absent"), "claimed\nabsent")
             state = json.loads(machine.succeed("cat /run/agent.json"))
             assert state["metadata"] == "hello" and state["fds"] == ["seccompFd"], state
             assert state["state"]["id"] == "raw" and state["pid"] == state["state"]["pid"], state
             machine.succeed("systemctl stop agent || true")
+
+    with subtest("a failed restore leaves the root filesystem alone"):
+        machine.succeed("mkdir -p /b2/rootfs/etc && echo kept > /b2/rootfs/etc/f && cp /b/config.json /b2/ && mkdir -p /nothing && echo '[]' > /nothing/descriptors.json")
+        out = machine.fail("nucleus restore --image-path /nothing --bundle /b2 --detach lost 2>&1")
+        assert "CRIU failed" in out, out
+        expect(machine.succeed("cat /b2/rootfs/etc/f"), "kept")
+        machine.fail("test -e /run/nucleus-oci/lost")
 
     with subtest("hooks of a failed container are cleaned up after"):
         def change(spec):

@@ -183,7 +183,7 @@ pub fn set_personality(personality: &Personality) -> Result<()> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RdtClass {
     dir: PathBuf,
-    /// Classes that existed before belong to the administrator.
+    /// Classes named in the configuration belong to the administrator.
     owned: bool,
     /// Monitoring group of this container in a class shared with others.
     monitor: Option<PathBuf>,
@@ -220,14 +220,21 @@ impl RdtClass {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .collect();
-        let owned = match fs::create_dir(&dir) {
+        // A new class has no limits, so a name alone has to exist already.
+        if schemata.is_empty() && !rdt.clos_id.is_empty() && !dir.is_dir() {
+            return Err(config(format!(
+                "intelRdt.closID {name:?} does not exist and has no schema"
+            )));
+        }
+        let created = match fs::create_dir(&dir) {
             Ok(()) => true,
             Err(e) if e.kind() == ErrorKind::AlreadyExists => false,
             Err(e) => return Err(fail(&dir, e)),
         };
         let mut class = Self {
             dir,
-            owned,
+            // One with a name of its own may gain other users.
+            owned: created && rdt.clos_id.is_empty(),
             monitor: None,
         };
         let apply = |class: &mut Self| -> Result<()> {
@@ -243,24 +250,34 @@ impl RdtClass {
                     )
                 })?;
             }
-            let mut tasks = class.dir.join("tasks");
-            fs::write(&tasks, pid.to_string()).map_err(|e| fail(&tasks, e))?;
             if rdt.enable_monitoring {
                 let group = class.dir.join("mon_groups").join(id);
                 fs::create_dir(&group).map_err(|e| fail(&group, e))?;
-                tasks = group.join("tasks");
                 class.monitor = Some(group);
-                fs::write(&tasks, pid.to_string()).map_err(|e| fail(&tasks, e))?;
             }
-            Ok(())
+            class.add(pid)
         };
         match apply(&mut class) {
             Ok(()) => Ok(class),
             Err(e) => {
+                class.owned = created;
                 class.remove();
                 Err(e)
             }
         }
+    }
+
+    /// Put a process into the class. Its later children follow by themselves.
+    pub fn add(&self, pid: i32) -> Result<()> {
+        for group in [Some(&self.dir), self.monitor.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            let tasks = group.join("tasks");
+            fs::write(&tasks, pid.to_string())
+                .map_err(|e| NucleusError::CgroupError(format!("Intel RDT {tasks:?}: {e}")))?;
+        }
+        Ok(())
     }
 
     pub fn remove(&self) {
@@ -340,8 +357,18 @@ mod tests {
         assert_eq!(read("tasks"), "42");
         // Unlike here, resctrl removes a class together with its files.
         let shared = RdtClass::create_in(root.path(), &rdt("c1"), "c2", 43).unwrap();
-        assert!(!shared.owned);
         shared.remove();
         assert!(root.path().join("c1").is_dir());
+        class.add(44).unwrap();
+        assert_eq!(read("tasks"), "44");
+
+        // A name without limits has to exist; with limits it outlives us.
+        let mut named = rdt("batch");
+        named.l3_cache_schema.clear();
+        assert!(RdtClass::create_in(root.path(), &named, "c3", 1).is_err());
+        assert!(!root.path().join("batch").exists());
+        let batch = RdtClass::create_in(root.path(), &rdt("batch"), "c3", 1).unwrap();
+        assert!(!batch.owned);
+        RdtClass::create_in(root.path(), &named, "c4", 1).unwrap();
     }
 }

@@ -324,6 +324,8 @@ pub struct Memory {
     pub swappiness: Option<u64>,
     #[serde(rename = "disableOOMKiller")]
     pub disable_oom_killer: bool,
+    #[serde(rename = "checkBeforeUpdate")]
+    pub check_before_update: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

@@ -100,6 +100,24 @@ struct Unfinished {
 
 const UNFINISHED: &str = "creating.json";
 
+/// Remove a container's state directory. Never descends: whatever else may be
+/// mounted in there, such as the root of a failed restore, is not ours.
+fn remove_state_dir(dir: &Path) -> Result<()> {
+    let entries = match fs::read_dir(dir) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            fs::remove_dir(entry.path())?;
+        } else {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(fs::remove_dir(dir)?)
+}
+
 /// Remove what a killed `create` left below its state directory, if it exists.
 pub fn discard_unfinished(dir: &Path) -> Result<()> {
     let data = fs::read(dir.join(UNFINISHED)).unwrap_or_default();
@@ -116,10 +134,7 @@ pub fn discard_unfinished(dir: &Path) -> Result<()> {
     if let Some(rdt) = left.rdt {
         rdt.remove();
     }
-    match fs::remove_dir_all(dir) {
-        Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
-        _ => Ok(()),
-    }
+    remove_state_dir(dir)
 }
 
 impl Record {
@@ -272,6 +287,10 @@ impl Container {
         // Rootless containers may have no cgroup that lists their processes.
         let listed = self.record.cgroup.path.is_some();
         if listed && (all || (shared_pids && signal == libc::SIGKILL)) {
+            if signal == libc::SIGKILL {
+                // Also catches what is being forked right now.
+                return self.record.cgroup.kill_all();
+            }
             for pid in self.record.cgroup.processes()? {
                 send_signal(pid, signal)?;
             }
@@ -323,9 +342,8 @@ impl Container {
             rdt.remove();
         }
         let state = self.state().to_string();
-        run_poststop(&self.record.spec, &state);
-        fs::remove_dir_all(&self.dir)?;
-        Ok(())
+        run_poststop(None, &self.record.spec, &state);
+        remove_state_dir(&self.dir)
     }
 
     pub fn set_paused(&self, paused: bool) -> Result<()> {
@@ -383,6 +401,11 @@ pub fn hook_state(
 /// hardened modes, these come from the engine and configure the container's
 /// network and devices, which takes the engine's rights.
 pub fn run_hook(hook: &Hook, state: &str) -> Result<()> {
+    run_hook_in(None, hook, state)
+}
+
+/// Run a hook in the given mount namespace instead of the caller's.
+pub fn run_hook_in(mounts: Option<&File>, hook: &Hook, state: &str) -> Result<()> {
     let fail = |e: &dyn std::fmt::Display| {
         NucleusError::HookError(format!("{}: {e}", hook.path.display()))
     };
@@ -393,6 +416,15 @@ pub fn run_hook(hook: &Hook, state: &str) -> Result<()> {
     if let Some((name, args)) = hook.args.split_first() {
         std::os::unix::process::CommandExt::arg0(&mut command, name);
         command.args(args);
+    }
+    if let Some(mounts) = mounts {
+        let mounts = mounts.try_clone()?;
+        // SAFETY: setns is a plain system call on a live descriptor.
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(&mut command, move || {
+                Ok(setns(&mounts, CloneFlags::CLONE_NEWNS)?)
+            });
+        }
     }
     let mut child = command
         .env_clear()
@@ -433,9 +465,9 @@ pub fn run_hook(hook: &Hook, state: &str) -> Result<()> {
 }
 
 /// Failures are logged only, so that the remaining hooks run.
-fn run_poststop(spec: &Spec, state: &str) {
+fn run_poststop(mounts: Option<&File>, spec: &Spec, state: &str) {
     for hook in &spec.hooks.poststop {
-        if let Err(e) = run_hook(hook, state) {
+        if let Err(e) = run_hook_in(mounts, hook, state) {
             warn(&format!("poststop: {e}"));
         }
     }
@@ -483,12 +515,9 @@ impl Channel {
             Message::Failed(e) => format!("E{e}"),
         };
         let data = &data.as_bytes()[..data.len().min(4096)];
-        // Without SIGPIPE: the other side may be gone.
-        nix::sys::socket::send(
-            self.0.as_raw_fd(),
-            data,
-            nix::sys::socket::MsgFlags::MSG_NOSIGNAL,
-        )?;
+        // SIGPIPE is ignored here. Has to be write(), the one syscall a
+        // seccomp profile may not redirect to an agent; see `Filter`.
+        nix::unistd::write(&self.0, data)?;
         Ok(())
     }
 
@@ -792,6 +821,8 @@ pub struct Setup<'a> {
     pub rdt: Option<RdtClass>,
     /// Hooks have started, so `poststop` hooks owe their part.
     pub hooked: bool,
+    /// The mount namespace for hooks, if the runtime has left it.
+    pub host_mounts: Option<File>,
 }
 
 impl<'a> Setup<'a> {
@@ -822,6 +853,7 @@ impl<'a> Setup<'a> {
             cgroup: None,
             rdt: None,
             hooked: false,
+            host_mounts: None,
         })
     }
 
@@ -844,9 +876,11 @@ impl<'a> Setup<'a> {
         }
         if self.hooked {
             let state = hook_state(self.spec, self.options.id, self.bundle, "stopped", 0);
-            run_poststop(self.spec, &state.to_string());
+            run_poststop(self.host_mounts.as_ref(), self.spec, &state.to_string());
         }
-        let _ = fs::remove_dir_all(&self.dir);
+        if let Err(e) = remove_state_dir(&self.dir) {
+            warn(&format!("cannot remove {:?}: {e}", self.dir));
+        }
     }
 
     fn run(&mut self, process: &Process, seccomp: Option<Filter>) -> Result<()> {
@@ -913,8 +947,6 @@ impl<'a> Setup<'a> {
         drop(theirs);
         drop(sources);
 
-        let affinity = process.exec_cpu_affinity.clone().unwrap_or_default();
-        placement::set_affinity(stage.as_raw(), &affinity.initial)?;
         self.cgroup = Some(Cgroup::create(
             &spec.linux.cgroups_path,
             self.options.id,
@@ -926,7 +958,6 @@ impl<'a> Setup<'a> {
                 .unwrap_or(&Resources::default()),
         )?);
         self.record_progress()?;
-        placement::set_affinity(stage.as_raw(), &affinity.last)?;
         if let Some(rdt) = &spec.linux.intel_rdt {
             self.rdt = Some(RdtClass::create(rdt, self.options.id, stage.as_raw())?);
         }
@@ -1246,10 +1277,15 @@ impl Container {
 
         let mut child = None;
         let mut serve = || -> Result<()> {
-            let affinity = process.exec_cpu_affinity.clone().unwrap_or_default();
+            let default = spec.process()?.exec_cpu_affinity.as_ref();
+            let affinity = process.exec_cpu_affinity.as_ref().or(default);
+            let affinity = affinity.cloned().unwrap_or_default();
             placement::set_affinity(stage.as_raw(), &affinity.initial)?;
             self.join_cgroup(stage)?;
             placement::set_affinity(stage.as_raw(), &affinity.last)?;
+            if let Some(rdt) = &self.record.rdt {
+                rdt.add(stage.as_raw())?;
+            }
             if let Some(score) = process.oom_score_adj {
                 set_oom_score(stage, score)?;
             }
@@ -1283,7 +1319,11 @@ impl Container {
         waitpid(stage, None)?;
         let pid = child.ok_or_else(|| exec_err("exec reported no process"))?;
         if let Some(path) = options.pid_file {
-            write_pid_file(path, pid)?;
+            if let Err(e) = write_pid_file(path, pid) {
+                // The engine takes this for a process that never started.
+                abandon([Pid::from_raw(pid)]);
+                return Err(e);
+            }
         }
         if options.detach {
             return Ok(0);
@@ -1329,6 +1369,20 @@ mod tests {
         );
         drop(a);
         assert_eq!(b.receive().unwrap(), None);
+    }
+
+    #[test]
+    fn state_removal_never_descends() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("id");
+        fs::create_dir_all(state.join("criu-root/etc")).unwrap();
+        fs::write(state.join("criu-root/etc/passwd"), "x").unwrap();
+        fs::write(state.join("state.json"), "{}").unwrap();
+        assert!(remove_state_dir(&state).is_err());
+        assert!(state.join("criu-root/etc/passwd").exists());
+        fs::remove_dir_all(state.join("criu-root/etc")).unwrap();
+        remove_state_dir(&state).unwrap();
+        remove_state_dir(&state).unwrap();
     }
 
     #[test]

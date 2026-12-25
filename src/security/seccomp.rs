@@ -2194,6 +2194,8 @@ const SYSCALL_TABLE: &[(&str, i64)] = &[
     ("mount_setattr", libc::SYS_mount_setattr),
     ("open_tree", libc::SYS_open_tree),
     ("open_tree_attr", 467),
+    ("file_getattr", 468),
+    ("file_setattr", 469),
     ("move_mount", libc::SYS_move_mount),
     ("fsopen", libc::SYS_fsopen),
     ("fsconfig", libc::SYS_fsconfig),

@@ -366,94 +366,145 @@ fn mount_one(
         options.set &= !libc::MOUNT_ATTR_RDONLY;
     }
 
-    if bind {
+    // Everything below works on the mount itself, never on what is found at
+    // its path afterwards: another container may be renaming directories of a
+    // volume the path leads through.
+    let mounted = if bind {
         if !options.data.is_empty() {
             return Err(unsupported(format!("bind options {:?}", options.data)));
         }
         let source = bundle.join(&entry.source);
-        let source = match opened {
+        let tree = match opened {
             Some(tree) => tree.try_clone()?,
             None => open(&source, OFlag::O_PATH | OFlag::O_CLOEXEC, Mode::empty())
+                .and_then(|file| clone_tree(&file, options.flags & libc::MS_REC != 0))
                 .map_err(|e| fail(format!("bind source {source:?}"), e))?,
         };
-        let is_dir = fstat(&source).map_err(|e| fail(describe(), e))?.st_mode & libc::S_IFMT
-            == libc::S_IFDIR;
+        let is_dir =
+            fstat(&tree).map_err(|e| fail(describe(), e))?.st_mode & libc::S_IFMT == libc::S_IFDIR;
+        // Restricted before it is reachable. The descriptor stays valid for
+        // the mount once attached.
+        restrict(&tree, &options).map_err(|e| fail(format!("options of {}", describe()), e))?;
         let target = ensure(root, &destination, is_dir).map_err(|e| fail(describe(), e))?;
-        let flags = MsFlags::from_bits_retain(options.flags | libc::MS_BIND);
-        if opened.is_some() {
-            attach_tree(&source, &target)
-        } else {
-            mount(
-                Some(&fd_path(&source)),
-                &fd_path(&target),
-                NONE,
-                flags,
-                NONE,
-            )
-        }
-        .map_err(|e| fail(describe(), e))?;
-    } else if entry.kind == "cgroup" || entry.kind == "cgroup2" {
-        let target = ensure(root, &destination, true).map_err(|e| fail(describe(), e))?;
-        // With its own cgroup namespace the container sees only its subtree.
-        let visible = cgroup.filter(|_| spec.namespace("cgroup").is_some());
-        mount_cgroup(&target, visible).map_err(|e| fail(describe(), e))?;
+        attach_tree(&tree, &target).map_err(|e| fail(describe(), e))?;
+        tree
     } else {
-        // procfs and sysfs back later security decisions (sysctls, masked
-        // paths), so an image must not be able to move them with a symlink.
-        let covered = open_in_root(root, &destination, 0).and_then(|dir| fstat(&dir));
-        let covered_mode = covered.ok().map(|stat| stat.st_mode & 0o7777);
-        let kernel_fs = matches!(entry.kind.as_str(), "proc" | "sysfs");
-        let target = ensure(root, &destination, true).map_err(|e| fail(describe(), e))?;
-        if kernel_fs {
-            open_in_root(root, &destination, libc::RESOLVE_NO_SYMLINKS)
-                .map_err(|e| fail(format!("{} mountpoint is a symlink", entry.kind), e))?;
-        }
-        if entry.kind == "tmpfs" {
-            // An existing directory keeps its mode; the default is 1777.
-            if let Some(mode) = covered_mode.filter(|_| !has_mode(&options.data)) {
-                options.data.push(format!("mode={mode:o}"));
-            }
-        }
-        let copy_from = options
-            .copy_up
-            .then(|| clone_tree(&target, false))
-            .transpose()?;
-        let data = with_label(options.data, &entry.kind, &spec.linux.mount_label);
-        // Restrictive attributes are set atomically with the mount; the
-        // kernel requires some of them for proc and sysfs in user namespaces.
-        let flags = MsFlags::from_bits_retain(options.flags) | mount_flags(options.set);
-        let deferred = if copy_from.is_some() {
-            MsFlags::MS_RDONLY
-        } else {
-            MsFlags::empty()
-        };
-        mount(
-            Some(entry.source.as_str()),
-            &fd_path(&target),
-            Some(entry.kind.as_str()),
-            flags & !deferred,
-            Some(data.as_str()).filter(|d| !d.is_empty()),
-        )
-        .map_err(|e| fail(describe(), e))?;
-        if let Some(source) = copy_from {
-            let top = open_in_root(root, &destination, 0).map_err(|e| fail(describe(), e))?;
-            copy_tree(&fd_path(&source), &fd_path(&top)).map_err(|e| fail(describe(), e))?;
-        }
-    }
+        let mounted = mount_new(root, &destination, spec, cgroup, entry, &mut options)?;
+        restrict(&mounted, &options).map_err(|e| fail(format!("options of {}", describe()), e))?;
+        mounted
+    };
 
-    // Reopen: the descriptor above refers to the directory underneath.
-    let mounted = open_in_root(root, &destination, 0).map_err(|e| fail(describe(), e))?;
     if entry.kind == "mqueue" && !spec.linux.mount_label.is_empty() {
         set_label(&mounted, &spec.linux.mount_label).map_err(|e| fail(describe(), e))?;
     }
-    set_attributes(&mounted, options.set, options.clear, false)
-        .and_then(|()| set_attributes(&mounted, options.rec_set, options.rec_clear, true))
-        .map_err(|e| fail(format!("options of {}", describe()), e))?;
     for flags in options.propagation {
         mount(NONE, &fd_path(&mounted), NONE, flags, NONE)
             .map_err(|e| fail(format!("propagation of {}", describe()), e))?;
     }
     Ok(())
+}
+
+fn restrict(mounted: &OwnedFd, options: &Options) -> nix::Result<()> {
+    set_attributes(mounted, options.set, options.clear, false)?;
+    set_attributes(mounted, options.rec_set, options.rec_clear, true)
+}
+
+/// Mount a filesystem of its own and return the top of it.
+fn mount_new(
+    root: &OwnedFd,
+    destination: &Path,
+    spec: &Spec,
+    cgroup: Option<&Path>,
+    entry: &Mount,
+    options: &mut Options,
+) -> Result<OwnedFd> {
+    let describe = || format!("mount {:?} at {:?}", entry.source, entry.destination);
+    let covered = open_in_root(root, destination, 0).and_then(|dir| fstat(&dir));
+    let covered_mode = covered.ok().map(|stat| stat.st_mode & 0o7777);
+    let mut target = ensure(root, destination, true).map_err(|e| fail(describe(), e))?;
+    // procfs and sysfs back later security decisions (sysctls, masked paths),
+    // so an image must not be able to move them with a symlink.
+    if matches!(entry.kind.as_str(), "proc" | "sysfs") {
+        target = open_in_root(root, destination, libc::RESOLVE_NO_SYMLINKS)
+            .map_err(|e| fail(format!("{} mountpoint is a symlink", entry.kind), e))?;
+    }
+    let before = mount_ids()?;
+    // The descriptor above refers to the directory underneath.
+    let reopen = || -> Result<OwnedFd> {
+        let mounted = open_in_root(root, destination, 0).map_err(|e| fail(describe(), e))?;
+        if before.contains(&mount_id(&mounted)?) {
+            return Err(fail(describe(), "the mountpoint was moved meanwhile"));
+        }
+        Ok(mounted)
+    };
+
+    if entry.kind == "cgroup" || entry.kind == "cgroup2" {
+        // With its own cgroup namespace the container sees only its subtree.
+        let visible = cgroup.filter(|_| spec.namespace("cgroup").is_some());
+        mount_cgroup(&target, visible).map_err(|e| fail(describe(), e))?;
+        return reopen();
+    }
+    if entry.kind == "tmpfs" {
+        // An existing directory keeps its mode; the default is 1777.
+        if let Some(mode) = covered_mode.filter(|_| !has_mode(&options.data)) {
+            options.data.push(format!("mode={mode:o}"));
+        }
+    }
+    let copy_from = options
+        .copy_up
+        .then(|| clone_tree(&target, false))
+        .transpose()?;
+    let data = std::mem::take(&mut options.data);
+    let data = with_label(data, &entry.kind, &spec.linux.mount_label);
+    // Restrictive attributes are set atomically with the mount; the kernel
+    // requires some of them for proc and sysfs in user namespaces.
+    let flags = MsFlags::from_bits_retain(options.flags) | mount_flags(options.set);
+    let deferred = if copy_from.is_some() {
+        MsFlags::MS_RDONLY
+    } else {
+        MsFlags::empty()
+    };
+    mount(
+        Some(entry.source.as_str()),
+        &fd_path(&target),
+        Some(entry.kind.as_str()),
+        flags & !deferred,
+        Some(data.as_str()).filter(|d| !d.is_empty()),
+    )
+    .map_err(|e| fail(describe(), e))?;
+    let mounted = reopen()?;
+    if let Some(source) = copy_from {
+        copy_tree(&fd_path(&source), &fd_path(&mounted)).map_err(|e| fail(describe(), e))?;
+    }
+    Ok(mounted)
+}
+
+/// IDs of the mounts in this namespace.
+fn mount_ids() -> Result<Vec<u64>> {
+    let mounts = fs::read_to_string("/proc/self/mountinfo")?;
+    let id = |line: &str| line.split_whitespace().next()?.parse().ok();
+    Ok(mounts.lines().filter_map(id).collect())
+}
+
+fn mount_id(file: &OwnedFd) -> Result<u64> {
+    let info = fs::read_to_string(format!("/proc/self/fdinfo/{}", file.as_raw_fd()))?;
+    info.lines()
+        .find_map(|line| line.strip_prefix("mnt_id:")?.trim().parse().ok())
+        .ok_or_else(|| fail("mount ID", "not in fdinfo"))
+}
+
+/// Where a container path leads within `root`, absolute there and free of
+/// symlinks, and whether a directory is there. `None` if nothing is.
+pub fn locate(root: &OwnedFd, path: &str) -> Result<Option<(PathBuf, bool)>> {
+    let path = follow_links(root, &relative_destination(path)?)?;
+    match open_in_root(root, &path, 0) {
+        Ok(file) => {
+            let is_dir = fstat(&file)?.st_mode & libc::S_IFMT == libc::S_IFDIR;
+            Ok(Some((Path::new("/").join(path), is_dir)))
+        }
+        Err(Errno::ENOENT | Errno::ENOTDIR) => Ok(None),
+        Err(e) => Err(fail(format!("{path:?}"), e)),
+    }
 }
 
 fn mount_flags(attributes: u64) -> MsFlags {
@@ -462,6 +513,10 @@ fn mount_flags(attributes: u64) -> MsFlags {
         (libc::MOUNT_ATTR_NOSUID, MsFlags::MS_NOSUID),
         (libc::MOUNT_ATTR_NODEV, MsFlags::MS_NODEV),
         (libc::MOUNT_ATTR_NOEXEC, MsFlags::MS_NOEXEC),
+        (
+            libc::MOUNT_ATTR_NOSYMFOLLOW,
+            MsFlags::from_bits_retain(libc::MS_NOSYMFOLLOW),
+        ),
     ]
     .into_iter()
     .filter(|(attribute, _)| attributes & attribute != 0)

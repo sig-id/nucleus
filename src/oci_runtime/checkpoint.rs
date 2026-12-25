@@ -7,7 +7,7 @@
 
 use super::cgroup::{self, Cgroup};
 use super::container::{
-    self, connect_console, hook_state, run_hook, spawn, wait_exit, write_pid_file, Channel,
+    self, connect_console, hook_state, run_hook_in, spawn, wait_exit, write_pid_file, Channel,
     Container, CreateOptions, Setup, Status,
 };
 use super::criu::{Message, Request, Service};
@@ -24,6 +24,9 @@ use std::path::{Path, PathBuf};
 
 /// Where the stdio of a saved init pointed, in the format runc uses.
 const DESCRIPTORS: &str = "descriptors.json";
+
+/// Where, below the state directory, CRIU finds the rootfs.
+const ROOT_MOUNT: &str = "criu-root";
 
 fn err(message: impl Into<String>) -> NucleusError {
     NucleusError::CheckpointError(message.into())
@@ -206,17 +209,20 @@ pub fn checkpoint(container: &Container, wanted: &CheckpointOptions) -> Result<(
         }
     }
     if !wanted.pre_dump {
-        for mount in spec.mounts.iter().filter(|m| is_bind(m)) {
-            options.pair(23, &mount.destination, &mount.destination);
-        }
-        for path in device_paths(spec) {
-            options.pair(23, path, path);
+        // Keyed by the mountpoint, wherever symlinks of the image put it, and
+        // named by the path the configuration uses.
+        let root = File::open(format!("/proc/{pid}/root"))?.into();
+        let binds = spec.mounts.iter().filter(|m| is_bind(m));
+        let destinations = binds.map(|m| m.destination.as_str());
+        for path in destinations.chain(device_paths(spec)) {
+            if let Some((at, _)) = mounts::locate(&root, path)? {
+                options.pair(23, &at.to_string_lossy(), path);
+            }
         }
         // Files are masked with /dev/null, directories with their own tmpfs.
         for path in &spec.linux.masked_paths {
-            let inside = format!("/proc/{pid}/root/{}", relative_destination(path)?.display());
-            if fs::symlink_metadata(inside).is_ok_and(|meta| !meta.is_dir()) {
-                options.pair(23, path, "/dev/null");
+            if let Some((at, false)) = mounts::locate(&root, path)? {
+                options.pair(23, &at.to_string_lossy(), "/dev/null");
             }
         }
         let descriptors: Vec<String> = (0..3)
@@ -260,6 +266,10 @@ pub fn restore(wanted: &RestoreOptions) -> Result<i32> {
     process::check_host_support(spec.process()?, &spec.linux.mount_label)?;
     let mut setup = Setup::new(&wanted.create, &bundle, &spec)?;
     let result = run_restore(&mut setup, wanted);
+    if result.is_err() {
+        // Before anything is cleaned up: this is the container's own rootfs.
+        let _ = mounts::detach(&setup.dir.join(ROOT_MOUNT));
+    }
     let pid = match result {
         Ok(pid) => pid,
         Err(e) => {
@@ -281,11 +291,13 @@ fn run_restore(setup: &mut Setup, wanted: &RestoreOptions) -> Result<i32> {
     // CRIU wants the root to be a mount whose parent nothing is mounted over.
     // Preparations stay in a mount namespace that vanishes with us.
     prepare_mountpoints(setup.bundle, spec)?;
+    // Hooks belong to the host and may mount things there.
+    setup.host_mounts = Some(File::open("/proc/self/ns/mnt")?);
     unshare(CloneFlags::CLONE_NEWNS)?;
     // Only now: CRIU mounts below these directories, which the kernel refuses
     // through descriptors that belong to another mount namespace.
     let mut session = Session::new(wanted.criu, "restore.log", spec)?;
-    let root = setup.dir.join("criu-root");
+    let root = setup.dir.join(ROOT_MOUNT);
     fs::create_dir(&root)?;
     mounts::bind_private(&mounts::rootfs(spec, setup.bundle)?, &root)?;
 
@@ -348,6 +360,11 @@ fn run_restore(setup: &mut Setup, wanted: &RestoreOptions) -> Result<i32> {
             .unwrap_or(&Resources::default()),
     )?;
     setup.cgroup = Some(cgroup);
+    if let Some(rdt) = &spec.linux.intel_rdt {
+        // Before CRIU forks the container's processes, which then follow.
+        let class = super::placement::RdtClass::create(rdt, wanted.create.id, service.pid())?;
+        setup.rdt = Some(class);
+    }
     setup.record_progress()?;
     // Restored processes start in the new cgroup, wherever the old one was.
     let member = cgroup::of_process(service.pid())?;
@@ -356,6 +373,7 @@ fn run_restore(setup: &mut Setup, wanted: &RestoreOptions) -> Result<i32> {
     cgroup_root.text(1, "").text(2, &below.to_string_lossy());
     options.message(25, &cgroup_root);
 
+    let host_mounts = setup.host_mounts.take();
     let mut restored = None;
     let mut hooked = false;
     let result = service.run(Request::Restore, &session.options, |event| {
@@ -365,7 +383,7 @@ fn run_restore(setup: &mut Setup, wanted: &RestoreOptions) -> Result<i32> {
                 let state = state.to_string();
                 hooked = true;
                 for hook in spec.hooks.prestart.iter().chain(&spec.hooks.create_runtime) {
-                    run_hook(hook, &state)?;
+                    run_hook_in(host_mounts.as_ref(), hook, &state)?;
                 }
             }
             "orphan-pts-master" => {
@@ -381,12 +399,9 @@ fn run_restore(setup: &mut Setup, wanted: &RestoreOptions) -> Result<i32> {
     });
     setup.init = restored;
     setup.hooked = hooked;
+    setup.host_mounts = host_mounts;
     let pid = result.map_err(|e| session.explain(e))?;
     setup.init = Some(pid);
-    if let Some(rdt) = &spec.linux.intel_rdt {
-        let class = super::placement::RdtClass::create(rdt, wanted.create.id, pid)?;
-        setup.rdt = Some(class);
-    }
     mounts::detach(&root)?;
     if let Err(e) = fs::remove_dir(&root) {
         warn(&format!("cannot remove {root:?}: {e}"));

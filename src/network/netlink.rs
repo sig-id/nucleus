@@ -47,6 +47,7 @@ const VETH_INFO_PEER: u16 = 1;
 // IFA_* (address attributes)
 const IFA_ADDRESS: u16 = 1;
 const IFA_LOCAL: u16 = 2;
+const IFA_LABEL: u16 = 3;
 
 // RTA_* (route attributes)
 const RTA_GATEWAY: u16 = 5;
@@ -527,8 +528,23 @@ pub fn give_link(name: &str, new_name: &str, ns: &std::fs::File) -> Result<()> {
                 NLM_F_REQUEST | NLM_F_ACK | NLM_F_CREATE | NLM_F_EXCL,
             );
             let start = msg.buf.len();
-            msg.buf.extend_from_slice(&address[NLMSGHDR_LEN..]);
+            let attributes = NLMSGHDR_LEN + IFADDRMSG_LEN;
+            msg.buf
+                .extend_from_slice(&address[NLMSGHDR_LEN..attributes]);
             msg.buf[start + 4..start + 8].copy_from_slice(&index.to_ne_bytes());
+            let mut rest = &address[attributes..];
+            while rest.len() >= NLA_HDR_LEN {
+                let length = u16::from_ne_bytes([rest[0], rest[1]]) as usize;
+                if length < NLA_HDR_LEN || length > rest.len() {
+                    break;
+                }
+                // The label is the old name; the kernel fills in the new one.
+                let kind = u16::from_ne_bytes([rest[2], rest[3]]);
+                if kind != IFA_LABEL {
+                    msg.put_attr(kind, &rest[NLA_HDR_LEN..length]);
+                }
+                rest = &rest[align4(length).min(rest.len())..];
+            }
             sock.request(&mut msg).map_err(|e| fail("address", &e))?;
         }
         set_link_up(new_name)

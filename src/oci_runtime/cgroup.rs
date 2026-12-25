@@ -180,10 +180,16 @@ fn unit_properties(resources: &Resources) -> Result<Vec<Vec<String>>> {
         let period = words.next().and_then(number).filter(|p| *p != 0);
         add_quota(quota.filter(|q| *q != u64::MAX), period.unwrap_or(100_000));
     }
-    if let Some(shares) = resources.cpu.as_ref().and_then(|c| c.shares) {
+    if let Some(weight) = resources.unified.get("cpu.weight").and_then(|v| number(v)) {
+        add("CPUWeight", weight);
+    } else if let Some(shares) = resources.cpu.as_ref().and_then(|c| c.shares) {
         if shares != 0 {
             add("CPUWeight", cpu_weight(shares));
         }
+    }
+    if is_idle(resources) {
+        // systemd's notation for cpu.idle, which excludes a weight.
+        add("CPUWeight", 0);
     }
     if let Some(value) = pids_max(resources) {
         add("TasksMax", value.unwrap_or(u64::MAX));
@@ -199,7 +205,6 @@ fn unit_properties(resources: &Resources) -> Result<Vec<Vec<String>>> {
         ("memory.min", "MemoryMin"),
         ("memory.swap.max", "MemorySwapMax"),
         ("memory.zswap.max", "MemoryZSwapMax"),
-        ("cpu.weight", "CPUWeight"),
         ("pids.max", "TasksMax"),
     ] {
         if let Some(value) = resources.unified.get(file).and_then(|v| number(v)) {
@@ -230,18 +235,31 @@ fn unit_properties(resources: &Resources) -> Result<Vec<Vec<String>>> {
     Ok(out)
 }
 
+fn is_idle(resources: &Resources) -> bool {
+    let idle = resources.cpu.as_ref().and_then(|c| c.idle);
+    let unified = resources.unified.get("cpu.idle").map(|v| v.trim());
+    unified.map_or(idle == Some(1), |v| v == "1")
+}
+
 /// 10..=1000 to 1..=10000.
 fn io_weight(weight: u16) -> u64 {
     1 + (u64::from(weight).clamp(10, 1000) - 10) * 9999 / 990
 }
 
-/// Complete an update that names only one half of `cpu.max` with the other
-/// half in force, `current`.
-fn complete_cpu_max(resources: &mut Resources, current: &str) {
+/// Complete an update that names only part of what the kernel, or a rule of the
+/// spec, wants together with the values in force, which `current` reads.
+fn complete_update(resources: &mut Resources, current: impl Fn(&str) -> String) {
+    if let Some(memory) = &mut resources.memory {
+        let limited = memory.limit.is_some_and(|l| l != 0);
+        if !limited && memory.swap.is_some_and(|s| s > 0) {
+            memory.limit = current("memory.max").trim().parse().ok();
+        }
+    }
     let Some(cpu) = &mut resources.cpu else {
         return;
     };
-    let mut words = current.split_whitespace();
+    let now = current("cpu.max");
+    let mut words = now.split_whitespace();
     let quota = words.next().and_then(|v| v.parse().ok()).unwrap_or(-1);
     let period = words.next().and_then(|v| v.parse().ok());
     let wanted = (
@@ -306,7 +324,9 @@ fn limits(resources: &Resources) -> Result<Vec<(String, String)>> {
         if let Some(idle) = cpu.idle {
             set("cpu.idle", idle.to_string());
         }
-        if let Some(shares) = cpu.shares.filter(|v| *v != 0) {
+        // The kernel refuses a weight for an idle cgroup.
+        let shares = cpu.shares.filter(|v| *v != 0 && !is_idle(resources));
+        if let Some(shares) = shares {
             set("cpu.weight", cpu_weight(shares).to_string());
         }
         let period = cpu.period.filter(|p| *p != 0);
@@ -548,8 +568,16 @@ impl Cgroup {
         resources.validate()?;
         let mut resources = resources.clone();
         if let Some(path) = &self.path {
-            let current = fs::read_to_string(path.join("cpu.max")).unwrap_or_default();
-            complete_cpu_max(&mut resources, &current);
+            let current = |file: &str| fs::read_to_string(path.join(file)).unwrap_or_default();
+            complete_update(&mut resources, current);
+            let memory = resources.memory.clone().unwrap_or_default();
+            let used: i64 = current("memory.current").trim().parse().unwrap_or(0);
+            if memory.check_before_update && memory.limit.is_some_and(|l| l > 0 && l < used) {
+                return Err(err(format!(
+                    "memory limit {} is below the current use of {used}",
+                    memory.limit.unwrap_or_default()
+                )));
+            }
         }
         let limits = limits(&resources)?;
         // systemd first: it writes its own idea of every file, rounded and
@@ -600,8 +628,11 @@ impl Cgroup {
 
     pub fn processes(&self) -> Result<Vec<i32>> {
         fn collect(dir: &Path, out: &mut Vec<i32>) -> std::io::Result<()> {
-            let procs = fs::read_to_string(dir.join("cgroup.procs"))?;
-            out.extend(procs.lines().filter_map(|l| l.parse::<i32>().ok()));
+            match fs::read_to_string(dir.join("cgroup.procs")) {
+                // Threaded: its processes are listed further up.
+                Err(e) if e.raw_os_error() == Some(libc::EOPNOTSUPP) => (),
+                result => out.extend(result?.lines().filter_map(|l| l.parse::<i32>().ok())),
+            }
             for entry in fs::read_dir(dir)? {
                 let entry = entry?;
                 if entry.file_type()?.is_dir() {
@@ -631,6 +662,15 @@ impl Cgroup {
             .path
             .as_ref()
             .ok_or_else(|| err("container has no cgroup to freeze"))?;
+        let result = Self::freeze(path, frozen);
+        if frozen && result.is_err() {
+            // The engine believes the container is running, so it has to be.
+            let _ = write(path, "cgroup.freeze", "0");
+        }
+        result
+    }
+
+    fn freeze(path: &Path, frozen: bool) -> Result<()> {
         let value = if frozen { "1" } else { "0" };
         write(path, "cgroup.freeze", value)?;
         let expected = format!("frozen {value}");
@@ -646,8 +686,13 @@ impl Cgroup {
 
     /// Kill everything in the cgroup, including nested ones.
     pub fn kill(&self) {
-        if let Some(path) = &self.path {
-            let _ = fs::write(path.join("cgroup.kill"), "1");
+        let _ = self.kill_all();
+    }
+
+    pub fn kill_all(&self) -> Result<()> {
+        match self.path.as_ref().filter(|path| path.exists()) {
+            Some(path) => write(path, "cgroup.kill", "1"),
+            None => Ok(()),
         }
     }
 
@@ -901,15 +946,34 @@ mod tests {
             ),
         ] {
             let mut wanted = resources(serde_json::json!({ "cpu": update }));
-            complete_cpu_max(&mut wanted, current);
+            complete_update(&mut wanted, |_| current.into());
             assert_eq!(
                 limits(&wanted).unwrap(),
                 [("cpu.max".to_string(), expected.to_string())]
             );
         }
         let mut other = resources(serde_json::json!({"cpu": {"cpus": "1"}}));
-        complete_cpu_max(&mut other, "25000 50000");
+        complete_update(&mut other, |_| "25000 50000".into());
         assert_eq!(limits(&other).unwrap().len(), 1);
+
+        // Engines send zero for what stays as it is.
+        let mut swap = resources(serde_json::json!({"memory": {"limit": 0, "swap": 1000}}));
+        complete_update(&mut swap, |_| "600\n".into());
+        assert!(limits(&swap)
+            .unwrap()
+            .contains(&("memory.swap.max".into(), "400".into())));
+    }
+
+    #[test]
+    fn idle_replaces_the_weight_everywhere() {
+        for idle in [
+            serde_json::json!({"cpu": {"idle": 1, "shares": 1024}}),
+            serde_json::json!({"unified": {"cpu.idle": "1"}, "cpu": {"shares": 1024}}),
+        ] {
+            let idle = resources(idle);
+            assert_eq!(unit_properties(&idle).unwrap(), [["CPUWeight", "t", "0"]]);
+            assert_eq!(limits(&idle).unwrap(), [("cpu.idle".into(), "1".into())]);
+        }
     }
 
     #[test]

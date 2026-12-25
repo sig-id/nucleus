@@ -315,6 +315,20 @@ fn is_permissive(ret: u32) -> bool {
     [libc::SECCOMP_RET_ALLOW, libc::SECCOMP_RET_LOG].contains(&ret)
 }
 
+/// Syscalls a denylist names in vain.
+fn unknown_denials(profile: &Seccomp) -> Vec<&str> {
+    let known = |name: &str| {
+        let mut abis = [NATIVE].iter().chain(COMPAT);
+        abis.any(|abi| (abi.number)(name).is_some())
+    };
+    let denials = profile.syscalls.iter().filter(|group| {
+        let ret = action(&group.action, group.errno_ret);
+        !ret.is_ok_and(is_permissive)
+    });
+    let names = denials.flat_map(|group| &group.names).map(String::as_str);
+    names.filter(|name| !known(name)).collect()
+}
+
 /// The rules of one profile for one ABI, by syscall number.
 struct Table {
     abi: Abi,
@@ -488,6 +502,13 @@ impl Filter {
         } else {
             default
         };
+        if is_permissive(default) {
+            for name in unknown_denials(profile) {
+                super::warn(&format!(
+                    "seccomp profile denies {name:?}, which this build does not know: allowed"
+                ));
+            }
+        }
         let mut native = Table::new(profile, NATIVE)?.program(default);
         if cfg!(target_arch = "x86_64") {
             // x32 calls share the x86_64 audit architecture. The table's
@@ -760,6 +781,21 @@ mod tests {
         assert_eq!(eval("socketcall", call(1)), EPERM);
         // Docker's profile accepts the unchecked bundle knowingly.
         assert_eq!(allow(&["socketcall"])("socketcall", call(1)), ALLOW);
+    }
+
+    #[test]
+    fn denials_of_unknown_syscalls_are_noticed() {
+        let profile = serde_json::from_value(serde_json::json!({
+            "defaultAction": "SCMP_ACT_ALLOW",
+            "syscalls": [
+                {"names": ["file_setattr", "from_the_future"], "action": "SCMP_ACT_ERRNO"},
+                {"names": ["also_unknown"], "action": "SCMP_ACT_ALLOW"}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(unknown_denials(&profile), ["from_the_future"]);
+        let filter = Filter::compile(&profile).unwrap();
+        assert_eq!(eval(&filter, 469, [0; 6]), EPERM);
     }
 
     #[test]
