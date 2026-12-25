@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-25
+
 ### Added
 - Nucleus can be the OCI runtime of Docker, containerd and Podman, for example
   with `docker run --runtime nucleus`. It accepts runc's `create`, `start`,
@@ -29,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   takes no flags and cannot create namespaces.
 - Supplementary groups reach gVisor. Its bundles named them `additional_gids`
   instead of `additionalGids`, which `runsc` ignores.
+- A launch that fails while its namespaces are created always reports why, for
+  example that the host forbids user namespaces. The supervisor could kill the
+  failing child before it had logged the cause, leaving only "Child N exited
+  before requesting user namespace mappings".
 - The README named a `nucleus ps` command that does not exist; the command is
   `nucleus state`.
 

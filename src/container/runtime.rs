@@ -29,7 +29,7 @@ use caps::{CapSet, Capability, CapsHashSet};
 use nix::sys::signal::{kill, Signal};
 use nix::sys::signal::{pthread_sigmask, SigSet, SigmaskHow};
 use nix::sys::stat::Mode;
-use nix::sys::wait::{waitpid, WaitStatus};
+use nix::sys::wait::{waitid, waitpid, Id, WaitPidFlag, WaitStatus};
 use nix::unistd::{
     chown, fork, pipe, read, setresgid, setresuid, write, ForkResult, Gid, Pid, Uid,
 };
@@ -40,7 +40,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tempfile::Builder;
 use tracing::{debug, error, info, info_span, warn};
 
@@ -1495,7 +1495,8 @@ impl Container {
                                 child
                             ),
                             "Failed waiting for child user namespace request",
-                        )?;
+                        )
+                        .inspect_err(|_| Self::let_child_report_failure(child))?;
                         UserNamespaceMapper::new(user_config.clone())
                             .write_mappings_for_pid(child.as_raw() as u32)?;
                         Self::send_sync_byte(
@@ -1504,7 +1505,8 @@ impl Container {
                         )?;
                     }
 
-                    let target_pid = Self::wait_for_namespace_ready(&ready_read, child)?;
+                    let target_pid = Self::wait_for_namespace_ready(&ready_read, child)
+                        .inspect_err(|_| Self::let_child_report_failure(child))?;
                     target_pid_for_cleanup = Some(target_pid);
 
                     // Dropped with the container, or here if setup fails.
@@ -2816,6 +2818,24 @@ impl Container {
                 _ => {
                     continue;
                 }
+            }
+        }
+    }
+
+    /// Give a child that closed its setup pipes time to exit by itself.
+    ///
+    /// A failing child closes the pipes as setup unwinds and logs the cause
+    /// after that. Killing it at the EOF could lose the only message that says
+    /// why the launch failed. The child is left for the caller to reap.
+    fn let_child_report_failure(child: Pid) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let flags = WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT | WaitPidFlag::WNOHANG;
+        while Instant::now() < deadline {
+            match waitid(Id::Pid(child), flags) {
+                Ok(WaitStatus::StillAlive) | Err(nix::errno::Errno::EINTR) => {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                _ => return,
             }
         }
     }

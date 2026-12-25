@@ -707,6 +707,77 @@ mod tests {
         assert_eq!(summary["exit_status"]["code"], 7);
     }
 
+    /// The child closes its setup pipes before it logs why it failed. The
+    /// parent must not kill it in between.
+    #[test]
+    fn a_refused_unshare_is_always_reported() {
+        use std::os::unix::process::CommandExt;
+
+        let filter = [
+            libc::sock_filter {
+                code: (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16,
+                jt: 0,
+                jf: 0,
+                k: 0, // seccomp_data.nr
+            },
+            libc::sock_filter {
+                code: (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16,
+                jt: 0,
+                jf: 1,
+                k: libc::SYS_unshare as u32,
+            },
+            libc::sock_filter {
+                code: (libc::BPF_RET | libc::BPF_K) as u16,
+                jt: 0,
+                jf: 0,
+                k: libc::SECCOMP_RET_ERRNO | libc::EPERM as u32,
+            },
+            libc::sock_filter {
+                code: (libc::BPF_RET | libc::BPF_K) as u16,
+                jt: 0,
+                jf: 0,
+                k: libc::SECCOMP_RET_ALLOW,
+            },
+        ];
+        let state_root = TempDir::new().unwrap();
+
+        // The race was lost in about one launch of twenty.
+        for _ in 0..60 {
+            let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_nucleus"));
+            cmd.args(["run", "--root"])
+                .arg(state_root.path())
+                .args(["--rootless", "--runtime", "native"])
+                .args(["--trust-level", "trusted", "--", "/bin/sh", "-c", "true"]);
+            // SAFETY: the closure only makes async-signal-safe prctl calls.
+            unsafe {
+                cmd.pre_exec(move || {
+                    let program = libc::sock_fprog {
+                        len: filter.len() as u16,
+                        filter: filter.as_ptr().cast_mut(),
+                    };
+                    if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
+                        || libc::prctl(
+                            libc::PR_SET_SECCOMP,
+                            libc::SECCOMP_MODE_FILTER,
+                            &program as *const libc::sock_fprog,
+                        ) != 0
+                    {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+            let output = cmd.output().unwrap();
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(!output.status.success());
+            assert!(text.contains("Failed to unshare namespaces"), "{text}");
+        }
+    }
+
     /// A workload killed by a signal is reported with the signal, so a supervisor can
     /// tell it from one that exits with code 137 itself.
     #[test]
