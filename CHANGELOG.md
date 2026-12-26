@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
 ### Added
 - Experimental `nucleusd` service for Docker CLI, Compose and Buildx on a
   dedicated Unix socket, with a NixOS module and an offline VM compatibility test.
