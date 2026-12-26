@@ -1,0 +1,406 @@
+{
+  "driver": "f83h3b0wzsj4n7c0j6pp0j8wqax7ia6x-nixos-test-driver-nucleus-engine-pgbench",
+  "cpu": "Intel(R) Core(TM) Ultra 7 265K",
+  "affinity": [
+    16,
+    17,
+    18,
+    19
+  ],
+  "guests": {
+    "previous": {
+      "kernel": "6.18.66",
+      "cpus": 1,
+      "client": "Docker version 29.10.1, build v29.10.1",
+      "compose": "Docker Compose version 5.8.0",
+      "server": "0.1.0",
+      "runtime": "nucleus",
+      "image": "sha256:4ef60ac420188a9ef33539effa13eb881608248f697f5cdf0a10e059b6647188",
+      "layers": [
+        "sha256:824fd06e736d49f4683ecc57b4f7dffd5d863a6b79ad8d7b3dedd227e207e888"
+      ],
+      "postgres": {
+        "server": "18.7",
+        "client": "pgbench (PostgreSQL) 18.7",
+        "scale": 10,
+        "clients": 8,
+        "threads": 2,
+        "seconds": 5,
+        "storage": "tmpfs",
+        "protocol": "prepared",
+        "shared_buffers": "256MB",
+        "fsync": true,
+        "synchronous_commit": true,
+        "full_page_writes": true,
+        "jit": false,
+        "authentication": "scram-sha-256",
+        "transports": [
+          "compose TCP"
+        ],
+        "cpu": "guest user+nice+system+irq+softirq per transaction"
+      },
+      "workload": "Compose TCP, same guest",
+      "runtime_path": "/nix/store/99cbdp554kbyf1k6h80dmd5ax2gf0s87-nucleus-0.10.0/bin/nucleus",
+      "package": "/nix/store/ld9qz8940kjr5f80ym9yim87arh546j7-nucleusd-0.1.0/bin/.nucleusd-wrapped"
+    },
+    "nucleus": {
+      "kernel": "6.18.66",
+      "cpus": 1,
+      "client": "Docker version 29.10.1, build v29.10.1",
+      "compose": "Docker Compose version 5.8.0",
+      "server": "0.1.0",
+      "runtime": "nucleus",
+      "image": "sha256:4ef60ac420188a9ef33539effa13eb881608248f697f5cdf0a10e059b6647188",
+      "layers": [
+        "sha256:824fd06e736d49f4683ecc57b4f7dffd5d863a6b79ad8d7b3dedd227e207e888"
+      ],
+      "postgres": {
+        "server": "18.7",
+        "client": "pgbench (PostgreSQL) 18.7",
+        "scale": 10,
+        "clients": 8,
+        "threads": 2,
+        "seconds": 5,
+        "storage": "tmpfs",
+        "protocol": "prepared",
+        "shared_buffers": "256MB",
+        "fsync": true,
+        "synchronous_commit": true,
+        "full_page_writes": true,
+        "jit": false,
+        "authentication": "scram-sha-256",
+        "transports": [
+          "compose TCP"
+        ],
+        "cpu": "guest user+nice+system+irq+softirq per transaction"
+      },
+      "workload": "Compose TCP, same guest",
+      "runtime_path": "/nix/store/99cbdp554kbyf1k6h80dmd5ax2gf0s87-nucleus-0.10.0/bin/nucleus",
+      "package": "/nix/store/a8722c1cscd4grvbvshqs27zh1z104li-nucleusd-0.1.0/bin/.nucleusd-wrapped"
+    }
+  },
+  "warmups": [
+    {
+      "previous": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 29656.637269,
+        "tcp_read_ms": 0.27,
+        "tcp_read_transactions": 147680,
+        "tcp_read_cpu_us": 28.913867822318526,
+        "tcp_mixed_tps": 5863.481051,
+        "tcp_mixed_ms": 1.364,
+        "tcp_mixed_transactions": 29224,
+        "tcp_mixed_cpu_us": 173.82972898987134,
+        "tcp_app_conntrack": 32,
+        "tcp_db_conntrack": 32
+      },
+      "nucleus": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 42158.211023,
+        "tcp_read_ms": 0.19,
+        "tcp_read_transactions": 210018,
+        "tcp_read_cpu_us": 24.18840289879915,
+        "tcp_mixed_tps": 6497.273605,
+        "tcp_mixed_ms": 1.231,
+        "tcp_mixed_transactions": 32378,
+        "tcp_mixed_cpu_us": 157.51436160355797,
+        "tcp_app_conntrack": 0,
+        "tcp_db_conntrack": 0
+      }
+    },
+    {
+      "nucleus": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 41211.064733,
+        "tcp_read_ms": 0.194,
+        "tcp_read_transactions": 204969,
+        "tcp_read_cpu_us": 24.83302353038752,
+        "tcp_mixed_tps": 5853.935057,
+        "tcp_mixed_ms": 1.367,
+        "tcp_mixed_transactions": 29101,
+        "tcp_mixed_cpu_us": 175.25170956324524,
+        "tcp_app_conntrack": 0,
+        "tcp_db_conntrack": 0
+      },
+      "previous": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 41557.754321,
+        "tcp_read_ms": 0.193,
+        "tcp_read_transactions": 206700,
+        "tcp_read_cpu_us": 24.576681180454766,
+        "tcp_mixed_tps": 6325.336003,
+        "tcp_mixed_ms": 1.265,
+        "tcp_mixed_transactions": 31536,
+        "tcp_mixed_cpu_us": 161.40284119736174,
+        "tcp_app_conntrack": 32,
+        "tcp_db_conntrack": 32
+      }
+    }
+  ],
+  "rounds": [
+    {
+      "previous": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 40122.898788,
+        "tcp_read_ms": 0.199,
+        "tcp_read_transactions": 199735,
+        "tcp_read_cpu_us": 25.433699652038953,
+        "tcp_mixed_tps": 6346.097161,
+        "tcp_mixed_ms": 1.261,
+        "tcp_mixed_transactions": 31627,
+        "tcp_mixed_cpu_us": 160.93843867581498,
+        "tcp_app_conntrack": 32,
+        "tcp_db_conntrack": 32
+      },
+      "nucleus": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 35471.466909,
+        "tcp_read_ms": 0.226,
+        "tcp_read_transactions": 175768,
+        "tcp_read_cpu_us": 28.787947749305903,
+        "tcp_mixed_tps": 5086.52286,
+        "tcp_mixed_ms": 1.573,
+        "tcp_mixed_transactions": 25251,
+        "tcp_mixed_cpu_us": 198.0119599223793,
+        "tcp_app_conntrack": 0,
+        "tcp_db_conntrack": 0
+      }
+    },
+    {
+      "nucleus": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 38806.817137,
+        "tcp_read_ms": 0.206,
+        "tcp_read_transactions": 192023,
+        "tcp_read_cpu_us": 26.40308713018753,
+        "tcp_mixed_tps": 4130.359213,
+        "tcp_mixed_ms": 1.937,
+        "tcp_mixed_transactions": 20603,
+        "tcp_mixed_cpu_us": 230.0635829733534,
+        "tcp_app_conntrack": 0,
+        "tcp_db_conntrack": 0
+      },
+      "previous": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 33123.531747,
+        "tcp_read_ms": 0.242,
+        "tcp_read_transactions": 164306,
+        "tcp_read_cpu_us": 29.578956337565273,
+        "tcp_mixed_tps": 3717.206319,
+        "tcp_mixed_ms": 2.152,
+        "tcp_mixed_transactions": 18352,
+        "tcp_mixed_cpu_us": 266.4559721011334,
+        "tcp_app_conntrack": 32,
+        "tcp_db_conntrack": 32
+      }
+    },
+    {
+      "previous": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 38694.52951,
+        "tcp_read_ms": 0.207,
+        "tcp_read_transactions": 189507,
+        "tcp_read_cpu_us": 26.80639765285715,
+        "tcp_mixed_tps": 4619.420191,
+        "tcp_mixed_ms": 1.732,
+        "tcp_mixed_transactions": 23015,
+        "tcp_mixed_cpu_us": 221.59461220942865,
+        "tcp_app_conntrack": 32,
+        "tcp_db_conntrack": 32
+      },
+      "nucleus": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 30166.432292,
+        "tcp_read_ms": 0.265,
+        "tcp_read_transactions": 149690,
+        "tcp_read_cpu_us": 31.197808804863385,
+        "tcp_mixed_tps": 6121.33202,
+        "tcp_mixed_ms": 1.307,
+        "tcp_mixed_transactions": 30388,
+        "tcp_mixed_cpu_us": 168.48756087929445,
+        "tcp_app_conntrack": 0,
+        "tcp_db_conntrack": 0
+      }
+    },
+    {
+      "nucleus": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 40609.987891,
+        "tcp_read_ms": 0.197,
+        "tcp_read_transactions": 201821,
+        "tcp_read_cpu_us": 25.121270829101036,
+        "tcp_mixed_tps": 6160.724164,
+        "tcp_mixed_ms": 1.299,
+        "tcp_mixed_transactions": 30683,
+        "tcp_mixed_cpu_us": 165.88990646286217,
+        "tcp_app_conntrack": 0,
+        "tcp_db_conntrack": 0
+      },
+      "previous": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 38441.625758,
+        "tcp_read_ms": 0.208,
+        "tcp_read_transactions": 191343,
+        "tcp_read_cpu_us": 26.653705649017734,
+        "tcp_mixed_tps": 4408.587035,
+        "tcp_mixed_ms": 1.815,
+        "tcp_mixed_transactions": 21953,
+        "tcp_mixed_cpu_us": 214.5492643374482,
+        "tcp_app_conntrack": 32,
+        "tcp_db_conntrack": 32
+      }
+    },
+    {
+      "previous": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 31952.77555,
+        "tcp_read_ms": 0.25,
+        "tcp_read_transactions": 159194,
+        "tcp_read_cpu_us": 29.712175081975452,
+        "tcp_mixed_tps": 6285.970618,
+        "tcp_mixed_ms": 1.273,
+        "tcp_mixed_transactions": 31319,
+        "tcp_mixed_cpu_us": 162.8404482901753,
+        "tcp_app_conntrack": 32,
+        "tcp_db_conntrack": 32
+      },
+      "nucleus": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 16058.999481,
+        "tcp_read_ms": 0.498,
+        "tcp_read_transactions": 80054,
+        "tcp_read_cpu_us": 41.97166912334175,
+        "tcp_mixed_tps": 2844.775284,
+        "tcp_mixed_ms": 2.812,
+        "tcp_mixed_transactions": 14273,
+        "tcp_mixed_cpu_us": 284.45316331535065,
+        "tcp_app_conntrack": 0,
+        "tcp_db_conntrack": 0
+      }
+    },
+    {
+      "nucleus": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 21331.635446,
+        "tcp_read_ms": 0.375,
+        "tcp_read_transactions": 105501,
+        "tcp_read_cpu_us": 37.81954673415418,
+        "tcp_mixed_tps": 4707.499618,
+        "tcp_mixed_ms": 1.699,
+        "tcp_mixed_transactions": 23478,
+        "tcp_mixed_cpu_us": 203.59485475764546,
+        "tcp_app_conntrack": 0,
+        "tcp_db_conntrack": 0
+      },
+      "previous": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 33022.64307,
+        "tcp_read_ms": 0.242,
+        "tcp_read_transactions": 164261,
+        "tcp_read_cpu_us": 28.552121319120182,
+        "tcp_mixed_tps": 6370.79163,
+        "tcp_mixed_ms": 1.256,
+        "tcp_mixed_transactions": 31752,
+        "tcp_mixed_cpu_us": 160.9347442680776,
+        "tcp_app_conntrack": 32,
+        "tcp_db_conntrack": 32
+      }
+    },
+    {
+      "previous": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 39324.507865,
+        "tcp_read_ms": 0.203,
+        "tcp_read_transactions": 195464,
+        "tcp_read_cpu_us": 26.24524209061515,
+        "tcp_mixed_tps": 6221.766775,
+        "tcp_mixed_ms": 1.286,
+        "tcp_mixed_transactions": 31013,
+        "tcp_mixed_cpu_us": 164.12472189081998,
+        "tcp_app_conntrack": 32,
+        "tcp_db_conntrack": 32
+      },
+      "nucleus": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 40095.635477,
+        "tcp_read_ms": 0.2,
+        "tcp_read_transactions": 199733,
+        "tcp_read_cpu_us": 25.38388748979888,
+        "tcp_mixed_tps": 4814.762748,
+        "tcp_mixed_ms": 1.662,
+        "tcp_mixed_transactions": 23906,
+        "tcp_mixed_cpu_us": 197.02166820045176,
+        "tcp_app_conntrack": 0,
+        "tcp_db_conntrack": 0
+      }
+    },
+    {
+      "nucleus": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 29662.288479,
+        "tcp_read_ms": 0.27,
+        "tcp_read_transactions": 146591,
+        "tcp_read_cpu_us": 32.06199562046783,
+        "tcp_mixed_tps": 4020.071319,
+        "tcp_mixed_ms": 1.99,
+        "tcp_mixed_transactions": 19936,
+        "tcp_mixed_cpu_us": 247.79293739967898,
+        "tcp_app_conntrack": 0,
+        "tcp_db_conntrack": 0
+      },
+      "previous": {
+        "order": [
+          "tcp"
+        ],
+        "tcp_read_tps": 40642.55219,
+        "tcp_read_ms": 0.197,
+        "tcp_read_transactions": 202102,
+        "tcp_read_cpu_us": 25.18530247102948,
+        "tcp_mixed_tps": 6262.498357,
+        "tcp_mixed_ms": 1.277,
+        "tcp_mixed_transactions": 31207,
+        "tcp_mixed_cpu_us": 163.42487262473162,
+        "tcp_app_conntrack": 32,
+        "tcp_db_conntrack": 32
+      }
+    }
+  ]
+}

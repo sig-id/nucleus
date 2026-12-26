@@ -38,6 +38,10 @@ Most of a `docker run` is Docker's own time. In the same VM, without networking,
 it took 142 ms with runc, 124 ms with hardened Nucleus, 106 ms with Nucleus and
 103 ms with crun (medians of 20 rounds).
 
+For PostgreSQL, the [startup profile](benches/engine.md#where-postgresql-startup-time-goes)
+compares both runtimes under Docker, then holds the Nucleus runtime
+fixed to measure the additional engine and network setup time.
+
 Once started, a container runs on the host kernel under each of these, so
 programs are about as fast. Hardened mode adds a second syscall filter and
 Landlock: a loop of 1-byte reads and writes took about 40% more CPU time than
@@ -114,8 +118,9 @@ noise rather than a guaranteed speedup.
 
 ## Relationship to Docker
 
-Nucleus relates to Docker in two ways:
+Choose how much of the container stack Nucleus should manage.
 
+- **As a local engine.** The experimental [nucleusd service](#docker-compatible-engine) accepts Docker CLI and Compose requests on its own socket. It uses containerd, nerdctl, CNI and optionally BuildKit.
 - **As Docker's runtime.** Nucleus implements the OCI runtime command line, so
   Docker, containerd and Podman can use it in place of `runc` or `crun`. Images,
   builds, networks, volumes and Compose stay with the engine and work as before.
@@ -144,7 +149,7 @@ The table compares Docker with Nucleus on its own.
 | Verification | — | TLA+ specs + model-based tests across subsystems |
 | Default hardening | ~300 syscalls, some caps kept | All caps dropped, small seccomp allowlist, up to 8 namespaces |
 
-To run Docker images, use Nucleus as Docker's runtime. `nucleus run` has no
+Docker images run through an engine. `nucleus run` has no
 Dockerfile, registry, pull/push lifecycle, or implicit persistent state. Its
 images are local signed snapshots or Nix-built
 manifests over Nix rootfs closures. If your model is "run untrusted or ephemeral
@@ -1413,6 +1418,179 @@ mitos/libghostty are expected to parse and render the raw stream. Window resizin
 uses PTY window-size ioctls; foreground SIGWINCH is also forwarded to the
 container process.
 
+## Docker-compatible engine
+
+The optional `nucleusd` package runs a subset of the Linux Docker Engine
+API without `dockerd`. Use the normal Docker CLI and Compose plugin.
+Keep the default Docker context available for projects that need other
+features. Native `nucleus compose` still reads TOML.
+
+Use the packaged daemon for interactive workloads. It includes a patched
+`nerdctl` that drains output on exit and keeps its own diagnostics separate
+from the container's stderr. The daemon reuses one helper for list and
+inspect requests and a second for create, detached start, removal and
+network cleanup. It watches task exits directly through containerd.
+See the [read](spec/docker-engine.md#reading-live-state) and
+[write](spec/docker-engine.md#container-lifecycle-writes) contracts for
+timeout and recovery behavior.
+
+This NixOS example assumes the flake input named `nucleus` is passed
+to the module through `specialArgs`.
+
+```nix
+{ pkgs, nucleus, ... }: {
+  imports = [ nucleus.nixosModules.engine ];
+  services.nucleusd = {
+    enable = true;
+    package = nucleus.packages.${pkgs.stdenv.hostPlatform.system}.nucleusd;
+    buildkit = true;
+    installClient = true;
+  };
+}
+```
+
+For clients using Docker's default local endpoint, set
+`services.nucleusd.dockerSocket = true` and omit the export below.
+This opt-in setting links `/run/docker.sock` to the private socket while
+the service runs. Disable Docker and Podman's Docker socket first.
+The service refuses to replace an existing file or another socket.
+The setting leaves existing images, volumes and contexts untouched.
+
+Otherwise, use a trusted root shell on the machine and select the
+private endpoint for that shell.
+
+```sh
+export DOCKER_HOST=unix:///run/nucleus/docker.sock
+docker version
+docker run --rm alpine echo hello
+printf 'from stdin\n' | docker run --rm -i alpine cat
+docker run --rm -it alpine sh
+docker compose up -d
+docker compose ps
+docker compose down
+```
+
+For a private registry, use the usual `docker login <registry>` and
+`docker logout <registry>` commands. The client supplies credentials on
+each push and pull. The daemon keeps a separate temporary configuration
+for each request.
+
+In rootful mode, reserve the `nucleus` containerd namespace and
+`/var/lib/nucleusd` for this engine. The socket is owner-only. Anyone
+who can use it can mount host paths and administer the host. The system
+service enables IPv4 forwarding.
+Set `services.nucleusd.hardened = true` to request the hardened runtime
+for new containers. The build worker has separate isolation settings.
+
+**Rootless mode.** To run the engine and its own containerd as a normal
+account, add the following settings to the module above. Leave
+`dockerSocket` disabled. The account needs subordinate UID and GID
+ranges in `/etc/subuid` and `/etc/subgid` (65,536 each in the VM test).
+Enable lingering if the service should run outside login sessions.
+
+```nix
+services.nucleusd.rootlessUser = "alice";
+users.users.alice.linger = true;
+```
+
+In that user's session, select the [private endpoint](spec/docker-engine.md#rootless-service).
+The account has its own images, volumes, bridge networks and build cache.
+
+```sh
+export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/nucleusd/docker.sock"
+docker info --format '{{json .SecurityOptions}}'
+docker compose up --wait
+```
+
+**Privilege and devices.** Reserve `docker run --privileged` and
+`docker exec --privileged` for trusted workloads. On a rootful engine,
+privileged launch includes host devices. In rootless mode, container root
+maps to the account and privileges stay within its user namespace.
+Only the rootful engine accepts explicit `--device`, `--device-cgroup-rule`,
+`--gpus` and Compose device reservations. GPU selection requires
+administrator-installed CDI definitions. The tests use synthetic devices.
+Make devices available before `docker create`. Nucleus validates the source
+at creation. The Docker reference checks for a missing device at start.
+Hardened workloads reject privileged requests and device grants.
+See the [device contract](spec/docker-engine.md#privilege-and-device-requests)
+for supported drivers, counts, IDs and capability sets.
+
+For example, on a rootful endpoint with an NVIDIA CDI definition for
+`nvidia.com/gpu=1`, select that device in Compose with the following
+reservation. Replace the image with your application image.
+
+```yaml
+services:
+  worker:
+    image: my-worker
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["1"]
+              capabilities: [gpu]
+```
+
+**Compatibility is experimental.** The VM exercises local bridge networks,
+named volumes, interactive run and exec, attach, terminal resize, Buildx,
+registry login, image save/load, process lists, statistics and updates to
+memory, CPU and PID limits.
+
+The Compose tests cover `up --wait`, health dependencies, profiles,
+file-backed configs and secrets, `run --rm` and foreground
+`up --exit-code-from`. Exec preserves nonzero exit codes with environment
+overrides. Use `docker events --since` to read [recent events](spec/docker-engine.md#events).
+The service retains up to 256 events in memory and clears them on restart.
+
+`docker cp` works before first start, while running and after exit. For
+stopped containers the engine uses detached Linux mounts and temporary
+disk space for each archive. See the [file copy contract](spec/docker-engine.md#files-and-images)
+for volume permissions, mount boundaries and symlink restrictions.
+
+The engine supports container, network, volume, image and BuildKit cache
+pruning. The stock `docker system prune` command makes several requests
+and requires the build worker. Cleanup spans projects on this endpoint.
+Default volume pruning keeps named volumes. The [pruning contract](spec/docker-engine.md#pruning)
+describes supported filters, deletion rules and size estimates.
+
+Use `docker network connect` and `docker network disconnect` to change
+secondary bridge membership on running or stopped containers. This
+requires the packaged nerdctl extension. The
+[network contract](spec/docker-engine.md#network-membership) covers
+restart behavior and limitations, including published ports.
+
+On user-defined bridges, use `docker run --ip`, `docker network connect --ip`
+or Compose `ipv4_address` to request a [fixed IPv4 address](spec/docker-engine.md#static-ipv4).
+Each bridge has its own request. Stopping a container releases its lease.
+Restarting it fails if another container has since claimed that address.
+
+Compose network aliases, `docker run --network-alias` and
+`docker network connect --alias` work on user-defined bridges. The
+engine publishes [aliases](spec/docker-engine.md#network-aliases) in
+peer containers’ `/etc/hosts` and through [embedded DNS](spec/docker-engine.md#embedded-dns)
+on `127.0.0.11` over UDP and TCP. A per-task dnsmasq service runs in
+the task network namespace. Recreate older containers to enable DNS.
+
+Use `docker diff`, `docker export`, named `docker commit` and
+`docker import` from stdin for [filesystem snapshots](spec/docker-engine.md#filesystem-snapshots-and-images).
+Volume contents stay outside the snapshot. Check local image history
+with `docker history` and storage consumption with `docker system df -v`.
+
+Live consoles are lost on daemon restart. Swarm and complete SDK
+compatibility are outside the tested scope. Some Docker fields
+are ignored. Read the [API contract and verification instructions](spec/docker-engine.md)
+before relying on a particular option. The Linux VM test runs without
+a Docker daemon. A separate reference VM runs the same two Compose job
+workflows, privilege checks and device access tests against stock Docker.
+
+```sh
+nix build .#nucleusd
+nix build -L .#checks.x86_64-linux.engine
+nix build -L .#checks.x86_64-linux.engine-rootless
+nix build -L .#checks.x86_64-linux.engine-reference
+```
+
 ## Using Nucleus with Docker and Podman
 
 Register the binary with the engine. For Docker, in `/etc/docker/daemon.json`:
@@ -1663,6 +1841,43 @@ Nucleus uses spec-driven development with comprehensive testing:
 All state machines are formally verified using TLA+ and the Apalache model checker.
 
 ### Performance Benchmarks
+
+To compare the Docker-compatible engine with stock Docker, use the
+[engine benchmark](benches/engine.md). It runs the same Docker client
+and Compose workloads in two disposable NixOS VMs. It requires Nix
+with flakes and access to KVM. It leaves the host Docker service alone.
+
+```sh
+python3 benches/engine.py --rounds 16 --output /tmp/engine.json 2>/tmp/engine-vms.log
+python3 benches/engine.py --report /tmp/engine.json
+python3 benches/engine.py --pgbench --rounds 6 --output /tmp/pg.json 2>/tmp/pg-vms.log
+python3 benches/engine.py --report /tmp/pg.json
+python3 benches/engine.py --pg-tcp --rounds 8 --output /tmp/pg-tcp.json
+python3 benches/engine.py --pg-local --rounds 8 --output /tmp/pg-local.json
+python3 benches/engine.py --pg-startup --rounds 12 --output /tmp/pg-startup.json
+```
+
+The PostgreSQL 18 test measures time to first SQL response, a local
+query via exec, read-only and mixed transaction rates, clean shutdown
+and removal. It uses eight clients and one million accounts on a
+memory-backed volume. The read test compares the published port with
+the container's bridge IP.
+
+Use [`--pg-tcp`](benches/engine.md#postgresql-over-compose-tcp) to
+measure ordinary Compose service-to-service TCP. This records CPU time
+per transaction and connection-tracking entries in both containers.
+Pass `--baseline` to compare two Nucleus builds in one guest.
+
+For an app and PostgreSQL on the same host, the optional
+[Compose overlay](examples/postgres-local.compose.yaml) connects the
+app through a Unix socket. Other clients can keep using TCP. Check
+[local authentication and setup](benches/engine.md#same-host-postgresql)
+before sharing the socket. Use `--pg-local` to compare throughput,
+latency and guest CPU time per transaction over both transports.
+
+Pass `--baseline` with `--pgbench` and a previous `nucleusd` package in the Nix store
+to include it in a third guest. Use a multiple of six rounds so each
+ordering runs equally often.
 
 `benches/container_runtime.rs` compares the same workloads when run directly on the host vs inside a native Nucleus container. The matrix covers:
 

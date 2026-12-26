@@ -1,0 +1,262 @@
+{
+  "driver": "l13dyi9applgl5y017zbvzqplanw8lfm-nixos-test-driver-nucleus-engine-benchmark",
+  "cpu": "Intel(R) Core(TM) Ultra 7 265K",
+  "affinity": [
+    1,
+    3,
+    4,
+    6,
+    7
+  ],
+  "guest": "candidate",
+  "daemon": "/nix/store/h8434x94jbmx5dx9lykha3ixqad89m57-nucleusd-0.1.0/bin/.nucleusd-wrapped",
+  "backends": {
+    "previous": "/nix/store/mmza1wj79yjqiicl5a5d7ybqrnm6gks6-nerdctl-2.4.2",
+    "nucleus": "/nix/store/s7s2svfpr43s720ivc5rymww1phmhmk7-nerdctl-2.4.2"
+  },
+  "order": "Previous first in even pairs, new backend first in odd pairs, starting with pair -2.",
+  "warmups": [
+    {
+      "previous": {
+        "remove_force_ms": 168.66594,
+        "run_rm_ms": 368.073132,
+        "run_rm_bridge_ms": 1321.478926
+      },
+      "nucleus": {
+        "remove_force_ms": 84.127073,
+        "run_rm_ms": 204.005101,
+        "run_rm_bridge_ms": 495.074462
+      }
+    },
+    {
+      "nucleus": {
+        "remove_force_ms": 98.268191,
+        "run_rm_ms": 233.06611999999998,
+        "run_rm_bridge_ms": 561.881639
+      },
+      "previous": {
+        "remove_force_ms": 123.97227199999999,
+        "run_rm_ms": 282.769686,
+        "run_rm_bridge_ms": 523.281763
+      }
+    }
+  ],
+  "rounds": [
+    {
+      "previous": {
+        "remove_force_ms": 105.84677599999999,
+        "run_rm_ms": 240.07310199999998,
+        "run_rm_bridge_ms": 630.594327
+      },
+      "nucleus": {
+        "remove_force_ms": 94.648766,
+        "run_rm_ms": 238.03065999999998,
+        "run_rm_bridge_ms": 647.911173
+      }
+    },
+    {
+      "nucleus": {
+        "remove_force_ms": 52.014008999999994,
+        "run_rm_ms": 144.68465799999998,
+        "run_rm_bridge_ms": 405.234058
+      },
+      "previous": {
+        "remove_force_ms": 62.956365,
+        "run_rm_ms": 206.581504,
+        "run_rm_bridge_ms": 379.316808
+      }
+    },
+    {
+      "previous": {
+        "remove_force_ms": 68.244171,
+        "run_rm_ms": 225.713239,
+        "run_rm_bridge_ms": 397.746012
+      },
+      "nucleus": {
+        "remove_force_ms": 51.137504,
+        "run_rm_ms": 136.277229,
+        "run_rm_bridge_ms": 390.20484
+      }
+    },
+    {
+      "nucleus": {
+        "remove_force_ms": 60.448622,
+        "run_rm_ms": 139.935473,
+        "run_rm_bridge_ms": 369.659961
+      },
+      "previous": {
+        "remove_force_ms": 74.19382999999999,
+        "run_rm_ms": 225.95274799999999,
+        "run_rm_bridge_ms": 409.10803599999997
+      }
+    },
+    {
+      "previous": {
+        "remove_force_ms": 64.190978,
+        "run_rm_ms": 200.025937,
+        "run_rm_bridge_ms": 390.310677
+      },
+      "nucleus": {
+        "remove_force_ms": 71.63629999999999,
+        "run_rm_ms": 139.888435,
+        "run_rm_bridge_ms": 417.59101799999996
+      }
+    },
+    {
+      "nucleus": {
+        "remove_force_ms": 51.106016999999994,
+        "run_rm_ms": 126.10178699999999,
+        "run_rm_bridge_ms": 373.449751
+      },
+      "previous": {
+        "remove_force_ms": 75.631839,
+        "run_rm_ms": 204.622589,
+        "run_rm_bridge_ms": 387.97353599999997
+      }
+    },
+    {
+      "previous": {
+        "remove_force_ms": 86.701578,
+        "run_rm_ms": 252.666809,
+        "run_rm_bridge_ms": 461.62020099999995
+      },
+      "nucleus": {
+        "remove_force_ms": 52.281586,
+        "run_rm_ms": 132.79146699999998,
+        "run_rm_bridge_ms": 398.15723099999997
+      }
+    },
+    {
+      "nucleus": {
+        "remove_force_ms": 50.719029,
+        "run_rm_ms": 143.276558,
+        "run_rm_bridge_ms": 385.643707
+      },
+      "previous": {
+        "remove_force_ms": 92.912893,
+        "run_rm_ms": 222.365059,
+        "run_rm_bridge_ms": 395.77795599999996
+      }
+    },
+    {
+      "previous": {
+        "remove_force_ms": 67.55317,
+        "run_rm_ms": 250.234234,
+        "run_rm_bridge_ms": 408.880522
+      },
+      "nucleus": {
+        "remove_force_ms": 93.793905,
+        "run_rm_ms": 279.32281,
+        "run_rm_bridge_ms": 675.695127
+      }
+    },
+    {
+      "nucleus": {
+        "remove_force_ms": 108.540649,
+        "run_rm_ms": 265.658482,
+        "run_rm_bridge_ms": 522.802519
+      },
+      "previous": {
+        "remove_force_ms": 135.18193499999998,
+        "run_rm_ms": 260.245596,
+        "run_rm_bridge_ms": 548.484724
+      }
+    },
+    {
+      "previous": {
+        "remove_force_ms": 99.975864,
+        "run_rm_ms": 224.620423,
+        "run_rm_bridge_ms": 394.173386
+      },
+      "nucleus": {
+        "remove_force_ms": 53.608261,
+        "run_rm_ms": 133.13365299999998,
+        "run_rm_bridge_ms": 391.100558
+      }
+    },
+    {
+      "nucleus": {
+        "remove_force_ms": 85.44233899999999,
+        "run_rm_ms": 206.420371,
+        "run_rm_bridge_ms": 559.966106
+      },
+      "previous": {
+        "remove_force_ms": 80.283024,
+        "run_rm_ms": 226.102789,
+        "run_rm_bridge_ms": 529.9916519999999
+      }
+    },
+    {
+      "previous": {
+        "remove_force_ms": 138.22299999999998,
+        "run_rm_ms": 333.38568599999996,
+        "run_rm_bridge_ms": 574.726806
+      },
+      "nucleus": {
+        "remove_force_ms": 93.168478,
+        "run_rm_ms": 247.698874,
+        "run_rm_bridge_ms": 617.834447
+      }
+    },
+    {
+      "nucleus": {
+        "remove_force_ms": 104.06289199999999,
+        "run_rm_ms": 261.534312,
+        "run_rm_bridge_ms": 485.844075
+      },
+      "previous": {
+        "remove_force_ms": 62.991212999999995,
+        "run_rm_ms": 201.12213799999998,
+        "run_rm_bridge_ms": 382.425708
+      }
+    },
+    {
+      "previous": {
+        "remove_force_ms": 73.849367,
+        "run_rm_ms": 199.038431,
+        "run_rm_bridge_ms": 393.80192
+      },
+      "nucleus": {
+        "remove_force_ms": 53.573693,
+        "run_rm_ms": 145.14702499999999,
+        "run_rm_bridge_ms": 405.378386
+      }
+    },
+    {
+      "nucleus": {
+        "remove_force_ms": 54.376556,
+        "run_rm_ms": 132.54018399999998,
+        "run_rm_bridge_ms": 482.57426
+      },
+      "previous": {
+        "remove_force_ms": 86.11139,
+        "run_rm_ms": 281.535989,
+        "run_rm_bridge_ms": 427.448964
+      }
+    },
+    {
+      "previous": {
+        "remove_force_ms": 91.607694,
+        "run_rm_ms": 312.941174,
+        "run_rm_bridge_ms": 566.123221
+      },
+      "nucleus": {
+        "remove_force_ms": 97.786672,
+        "run_rm_ms": 220.82638799999998,
+        "run_rm_bridge_ms": 511.398032
+      }
+    },
+    {
+      "nucleus": {
+        "remove_force_ms": 72.549016,
+        "run_rm_ms": 174.291125,
+        "run_rm_bridge_ms": 411.78234699999996
+      },
+      "previous": {
+        "remove_force_ms": 95.924604,
+        "run_rm_ms": 223.03728099999998,
+        "run_rm_bridge_ms": 430.877137
+      }
+    }
+  ]
+}

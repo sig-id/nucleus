@@ -1,0 +1,355 @@
+{
+  "driver": "1v2562lk5kkb7mbm6cvnp3yy6x362nds-nixos-test-driver-nucleus-engine-pgbench",
+  "cpu": "Intel(R) Core(TM) Ultra 7 265K",
+  "affinity": [
+    1,
+    3,
+    4,
+    6,
+    7
+  ],
+  "guests": {
+    "previous": {
+      "kernel": "6.18.66",
+      "cpus": 2,
+      "client": "Docker version 29.10.1, build v29.10.1",
+      "compose": "Docker Compose version 5.8.0",
+      "server": "0.1.0",
+      "runtime": "nucleus",
+      "image": "sha256:4ef60ac420188a9ef33539effa13eb881608248f697f5cdf0a10e059b6647188",
+      "layers": [
+        "sha256:824fd06e736d49f4683ecc57b4f7dffd5d863a6b79ad8d7b3dedd227e207e888"
+      ],
+      "postgres": {
+        "server": "18.7",
+        "client": "pgbench (PostgreSQL) 18.7",
+        "scale": 10,
+        "clients": 8,
+        "threads": 2,
+        "seconds": 5,
+        "storage": "tmpfs",
+        "protocol": "prepared",
+        "shared_buffers": "256MB",
+        "fsync": true,
+        "synchronous_commit": true,
+        "full_page_writes": true,
+        "jit": false
+      },
+      "workload": "idle PostgreSQL, same guest",
+      "package": "/nix/store/qqg00mcj885clpnl2g7hjlskzm5ay4bg-nucleusd-0.1.0/bin/.nucleusd-wrapped"
+    },
+    "nucleus": {
+      "kernel": "6.18.66",
+      "cpus": 2,
+      "client": "Docker version 29.10.1, build v29.10.1",
+      "compose": "Docker Compose version 5.8.0",
+      "server": "0.1.0",
+      "runtime": "nucleus",
+      "image": "sha256:4ef60ac420188a9ef33539effa13eb881608248f697f5cdf0a10e059b6647188",
+      "layers": [
+        "sha256:824fd06e736d49f4683ecc57b4f7dffd5d863a6b79ad8d7b3dedd227e207e888"
+      ],
+      "postgres": {
+        "server": "18.7",
+        "client": "pgbench (PostgreSQL) 18.7",
+        "scale": 10,
+        "clients": 8,
+        "threads": 2,
+        "seconds": 5,
+        "storage": "tmpfs",
+        "protocol": "prepared",
+        "shared_buffers": "256MB",
+        "fsync": true,
+        "synchronous_commit": true,
+        "full_page_writes": true,
+        "jit": false
+      },
+      "workload": "idle PostgreSQL, same guest",
+      "package": "/nix/store/rpjxmvp3frga4w3mg5yk8dgvvl2b0f3l-nucleusd-0.1.0/bin/.nucleusd-wrapped"
+    }
+  },
+  "warmups": [
+    {
+      "previous": {
+        "pg_ready_ms": 354.0257869999987,
+        "pg_exec_ms": 81.1356909999995,
+        "pg_stop_ms": 203.06797700000243,
+        "pg_remove_ms": 131.56192699999883
+      },
+      "nucleus": {
+        "pg_ready_ms": 287.4145270000008,
+        "pg_exec_ms": 102.9640819999986,
+        "pg_stop_ms": 157.4914549999994,
+        "pg_remove_ms": 70.30114500000127
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 296.45818900000086,
+        "pg_exec_ms": 80.7233410000008,
+        "pg_stop_ms": 150.34768299999996,
+        "pg_remove_ms": 62.103485999999975
+      },
+      "previous": {
+        "pg_ready_ms": 323.660355,
+        "pg_exec_ms": 75.94349000000147,
+        "pg_stop_ms": 165.3625260000008,
+        "pg_remove_ms": 112.35613100000046
+      }
+    }
+  ],
+  "rounds": [
+    {
+      "previous": {
+        "pg_ready_ms": 312.41292299999986,
+        "pg_exec_ms": 66.14547400000083,
+        "pg_stop_ms": 178.52102699999887,
+        "pg_remove_ms": 133.74273699999685
+      },
+      "nucleus": {
+        "pg_ready_ms": 269.7558790000003,
+        "pg_exec_ms": 76.30061100000239,
+        "pg_stop_ms": 156.7745509999986,
+        "pg_remove_ms": 72.0075199999992
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 299.1148809999977,
+        "pg_exec_ms": 57.89695799999754,
+        "pg_stop_ms": 163.54657099999895,
+        "pg_remove_ms": 60.464998000003106
+      },
+      "previous": {
+        "pg_ready_ms": 354.3218429999979,
+        "pg_exec_ms": 82.93408400000044,
+        "pg_stop_ms": 173.58071100000234,
+        "pg_remove_ms": 100.98055599999861
+      }
+    },
+    {
+      "previous": {
+        "pg_ready_ms": 351.3862450000015,
+        "pg_exec_ms": 80.09581400000025,
+        "pg_stop_ms": 177.9337940000005,
+        "pg_remove_ms": 96.4049980000018
+      },
+      "nucleus": {
+        "pg_ready_ms": 318.01944699999876,
+        "pg_exec_ms": 82.32701100000122,
+        "pg_stop_ms": 159.9416629999978,
+        "pg_remove_ms": 68.43160299999727
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 324.58276500000284,
+        "pg_exec_ms": 68.10745799999859,
+        "pg_stop_ms": 150.46802899999966,
+        "pg_remove_ms": 81.76873899999919
+      },
+      "previous": {
+        "pg_ready_ms": 259.04059199999756,
+        "pg_exec_ms": 62.80266699999993,
+        "pg_stop_ms": 185.03904500000135,
+        "pg_remove_ms": 103.91724100000283
+      }
+    },
+    {
+      "previous": {
+        "pg_ready_ms": 408.410355,
+        "pg_exec_ms": 67.4321740000014,
+        "pg_stop_ms": 163.40790600000037,
+        "pg_remove_ms": 96.13770300000033
+      },
+      "nucleus": {
+        "pg_ready_ms": 327.9569029999984,
+        "pg_exec_ms": 71.59951999999612,
+        "pg_stop_ms": 141.28313300000445,
+        "pg_remove_ms": 63.69480900000053
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 263.3712919999962,
+        "pg_exec_ms": 79.83708800000022,
+        "pg_stop_ms": 146.1857170000003,
+        "pg_remove_ms": 70.11229900000035
+      },
+      "previous": {
+        "pg_ready_ms": 284.4119419999988,
+        "pg_exec_ms": 84.57528900000034,
+        "pg_stop_ms": 182.37346000000252,
+        "pg_remove_ms": 112.18818900000042
+      }
+    },
+    {
+      "previous": {
+        "pg_ready_ms": 283.67861399999674,
+        "pg_exec_ms": 101.04264400000102,
+        "pg_stop_ms": 194.4809200000018,
+        "pg_remove_ms": 132.85319000000163
+      },
+      "nucleus": {
+        "pg_ready_ms": 276.89296399999876,
+        "pg_exec_ms": 91.02813700000115,
+        "pg_stop_ms": 131.4102250000069,
+        "pg_remove_ms": 62.49626200000057
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 319.6167609999975,
+        "pg_exec_ms": 85.99655999999959,
+        "pg_stop_ms": 175.5871660000048,
+        "pg_remove_ms": 85.27419699999882
+      },
+      "previous": {
+        "pg_ready_ms": 287.0817460000035,
+        "pg_exec_ms": 57.28634199999942,
+        "pg_stop_ms": 175.6887110000025,
+        "pg_remove_ms": 92.13198499999999
+      }
+    },
+    {
+      "previous": {
+        "pg_ready_ms": 304.9828289999932,
+        "pg_exec_ms": 82.5080220000018,
+        "pg_stop_ms": 168.86020100000314,
+        "pg_remove_ms": 86.30078399999911
+      },
+      "nucleus": {
+        "pg_ready_ms": 265.2033589999992,
+        "pg_exec_ms": 71.85508799999661,
+        "pg_stop_ms": 140.57330399999773,
+        "pg_remove_ms": 65.6164260000005
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 305.3137329999954,
+        "pg_exec_ms": 63.13519499999529,
+        "pg_stop_ms": 171.75834199999372,
+        "pg_remove_ms": 78.66210500000307
+      },
+      "previous": {
+        "pg_ready_ms": 318.4763840000014,
+        "pg_exec_ms": 76.8972020000001,
+        "pg_stop_ms": 195.73532999999588,
+        "pg_remove_ms": 90.46725100000185
+      }
+    },
+    {
+      "previous": {
+        "pg_ready_ms": 288.01527400000487,
+        "pg_exec_ms": 74.77816700000403,
+        "pg_stop_ms": 466.22080400000414,
+        "pg_remove_ms": 188.62523800000054
+      },
+      "nucleus": {
+        "pg_ready_ms": 685.5714239999943,
+        "pg_exec_ms": 82.47032200000103,
+        "pg_stop_ms": 156.2240690000035,
+        "pg_remove_ms": 73.10257799999818
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 271.6924050000016,
+        "pg_exec_ms": 78.92894499999966,
+        "pg_stop_ms": 154.51758500000142,
+        "pg_remove_ms": 112.01230100000248
+      },
+      "previous": {
+        "pg_ready_ms": 277.75445199999376,
+        "pg_exec_ms": 82.20444299999508,
+        "pg_stop_ms": 165.96666499999992,
+        "pg_remove_ms": 119.15381599999819
+      }
+    },
+    {
+      "previous": {
+        "pg_ready_ms": 321.2894329999981,
+        "pg_exec_ms": 87.27438199999597,
+        "pg_stop_ms": 168.39230099999986,
+        "pg_remove_ms": 102.48291099999915
+      },
+      "nucleus": {
+        "pg_ready_ms": 299.70280400000047,
+        "pg_exec_ms": 81.85410600000614,
+        "pg_stop_ms": 173.754863999995,
+        "pg_remove_ms": 74.4031909999976
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 404.9088520000005,
+        "pg_exec_ms": 74.58804400000372,
+        "pg_stop_ms": 148.74402700000064,
+        "pg_remove_ms": 74.49623500000598
+      },
+      "previous": {
+        "pg_ready_ms": 386.74490499999956,
+        "pg_exec_ms": 91.92397500000516,
+        "pg_stop_ms": 172.5605460000006,
+        "pg_remove_ms": 109.08014600000024
+      }
+    },
+    {
+      "previous": {
+        "pg_ready_ms": 264.68299200000183,
+        "pg_exec_ms": 66.39089899999817,
+        "pg_stop_ms": 172.37396799999988,
+        "pg_remove_ms": 116.1856620000035
+      },
+      "nucleus": {
+        "pg_ready_ms": 300.6829399999988,
+        "pg_exec_ms": 89.15612500000134,
+        "pg_stop_ms": 135.40327100000286,
+        "pg_remove_ms": 62.199736000002304
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 454.85103900000104,
+        "pg_exec_ms": 88.83511900000303,
+        "pg_stop_ms": 162.82557000000088,
+        "pg_remove_ms": 81.62954999999783
+      },
+      "previous": {
+        "pg_ready_ms": 679.9802769999951,
+        "pg_exec_ms": 111.55461599999398,
+        "pg_stop_ms": 268.9678849999982,
+        "pg_remove_ms": 161.80339500000264
+      }
+    },
+    {
+      "previous": {
+        "pg_ready_ms": 767.7213530000008,
+        "pg_exec_ms": 139.3810599999997,
+        "pg_stop_ms": 167.70572200000606,
+        "pg_remove_ms": 160.63283899999806
+      },
+      "nucleus": {
+        "pg_ready_ms": 334.89231799999834,
+        "pg_exec_ms": 78.78177300000971,
+        "pg_stop_ms": 126.99592600000324,
+        "pg_remove_ms": 62.13269600000058
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 254.43335900000238,
+        "pg_exec_ms": 62.65612399998645,
+        "pg_stop_ms": 130.74680200000876,
+        "pg_remove_ms": 88.9969390000042
+      },
+      "previous": {
+        "pg_ready_ms": 690.3577569999907,
+        "pg_exec_ms": 111.61918199999491,
+        "pg_stop_ms": 308.28623399999924,
+        "pg_remove_ms": 128.75624800000514
+      }
+    }
+  ]
+}

@@ -1,0 +1,328 @@
+{
+  "driver": "9k9l6xq4739kjaj6kfqgkn4zrlzb9ghr-nixos-test-driver-nucleus-engine-pgbench",
+  "cpu": "Intel(R) Core(TM) Ultra 7 265K",
+  "affinity": [
+    1,
+    3,
+    4,
+    6,
+    7
+  ],
+  "guests": {
+    "docker": {
+      "kernel": "6.18.66",
+      "cpus": 2,
+      "client": "Docker version 29.10.1, build v29.10.1",
+      "compose": "Docker Compose version 5.8.0",
+      "server": "29.10.1",
+      "runtime": "runc",
+      "image": "sha256:fe805c500bcb49ec099c4cde2593a536718f3ca8efb171697fbe679d424283ad",
+      "layers": [
+        "sha256:824fd06e736d49f4683ecc57b4f7dffd5d863a6b79ad8d7b3dedd227e207e888"
+      ],
+      "postgres": {
+        "server": "18.7",
+        "client": "pgbench (PostgreSQL) 18.7",
+        "scale": 10,
+        "clients": 8,
+        "threads": 2,
+        "seconds": 5,
+        "storage": "tmpfs",
+        "protocol": "prepared",
+        "shared_buffers": "256MB",
+        "fsync": true,
+        "synchronous_commit": true,
+        "full_page_writes": true,
+        "jit": false
+      }
+    },
+    "nucleus": {
+      "kernel": "6.18.66",
+      "cpus": 2,
+      "client": "Docker version 29.10.1, build v29.10.1",
+      "compose": "Docker Compose version 5.8.0",
+      "server": "0.1.0",
+      "runtime": "nucleus",
+      "image": "sha256:4ef60ac420188a9ef33539effa13eb881608248f697f5cdf0a10e059b6647188",
+      "layers": [
+        "sha256:824fd06e736d49f4683ecc57b4f7dffd5d863a6b79ad8d7b3dedd227e207e888"
+      ],
+      "postgres": {
+        "server": "18.7",
+        "client": "pgbench (PostgreSQL) 18.7",
+        "scale": 10,
+        "clients": 8,
+        "threads": 2,
+        "seconds": 5,
+        "storage": "tmpfs",
+        "protocol": "prepared",
+        "shared_buffers": "256MB",
+        "fsync": true,
+        "synchronous_commit": true,
+        "full_page_writes": true,
+        "jit": false
+      },
+      "package": "/nix/store/ld9qz8940kjr5f80ym9yim87arh546j7-nucleusd-0.1.0/bin/.nucleusd-wrapped"
+    }
+  },
+  "warmups": [
+    {
+      "docker": {
+        "pg_ready_ms": 283.2761099999989,
+        "pg_exec_ms": 71.80218199999945,
+        "read_tps": 71391.608462,
+        "read_ms": 0.112,
+        "read_transactions": 356212,
+        "direct_tps": 123475.781548,
+        "direct_ms": 0.065,
+        "direct_transactions": 616855,
+        "mixed_tps": 10388.15484,
+        "mixed_ms": 0.77,
+        "mixed_transactions": 51942,
+        "pg_stop_ms": 164.98985900000116,
+        "pg_remove_ms": 19.170761999994284
+      },
+      "nucleus": {
+        "pg_ready_ms": 174.07569700000022,
+        "pg_exec_ms": 71.21530199999688,
+        "read_tps": 130004.132652,
+        "read_ms": 0.062,
+        "read_transactions": 649289,
+        "direct_tps": 132510.331037,
+        "direct_ms": 0.06,
+        "direct_transactions": 662421,
+        "mixed_tps": 9890.334197,
+        "mixed_ms": 0.809,
+        "mixed_transactions": 49229,
+        "pg_stop_ms": 202.7715129999997,
+        "pg_remove_ms": 64.80733100000361
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 154.23623499999667,
+        "pg_exec_ms": 76.59859700000379,
+        "direct_tps": 146572.401767,
+        "direct_ms": 0.055,
+        "direct_transactions": 732005,
+        "read_tps": 78802.272422,
+        "read_ms": 0.102,
+        "read_transactions": 393522,
+        "mixed_tps": 15479.383289,
+        "mixed_ms": 0.517,
+        "mixed_transactions": 77398,
+        "pg_stop_ms": 206.35611799999606,
+        "pg_remove_ms": 61.584602999995695
+      },
+      "docker": {
+        "pg_ready_ms": 170.80583100000513,
+        "pg_exec_ms": 48.78107299999101,
+        "direct_tps": 79497.765048,
+        "direct_ms": 0.101,
+        "direct_transactions": 398031,
+        "read_tps": 60200.126336,
+        "read_ms": 0.133,
+        "read_transactions": 300582,
+        "mixed_tps": 3581.101234,
+        "mixed_ms": 2.234,
+        "mixed_transactions": 17890,
+        "pg_stop_ms": 196.7794109999959,
+        "pg_remove_ms": 21.75738399999682
+      }
+    }
+  ],
+  "rounds": [
+    {
+      "docker": {
+        "pg_ready_ms": 180.65654700000596,
+        "pg_exec_ms": 50.28654800000368,
+        "read_tps": 38138.450714,
+        "read_ms": 0.21,
+        "read_transactions": 187930,
+        "direct_tps": 118865.539369,
+        "direct_ms": 0.067,
+        "direct_transactions": 589187,
+        "mixed_tps": 6321.082447,
+        "mixed_ms": 1.266,
+        "mixed_transactions": 31626,
+        "pg_stop_ms": 709.366108999995,
+        "pg_remove_ms": 30.981916000004276
+      },
+      "nucleus": {
+        "pg_ready_ms": 346.03823399999237,
+        "pg_exec_ms": 110.93703899999673,
+        "read_tps": 118872.689335,
+        "read_ms": 0.067,
+        "read_transactions": 593858,
+        "direct_tps": 113174.553415,
+        "direct_ms": 0.071,
+        "direct_transactions": 565721,
+        "mixed_tps": 16888.043983,
+        "mixed_ms": 0.474,
+        "mixed_transactions": 84323,
+        "pg_stop_ms": 448.1339079999889,
+        "pg_remove_ms": 110.68962600000668
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 292.2091210000217,
+        "pg_exec_ms": 100.39298899998539,
+        "direct_tps": 121669.113706,
+        "direct_ms": 0.066,
+        "direct_transactions": 608170,
+        "read_tps": 93547.192602,
+        "read_ms": 0.086,
+        "read_transactions": 467618,
+        "mixed_tps": 14813.010101,
+        "mixed_ms": 0.54,
+        "mixed_transactions": 74054,
+        "pg_stop_ms": 260.7437280000013,
+        "pg_remove_ms": 74.50719199999003
+      },
+      "docker": {
+        "pg_ready_ms": 237.4130320000113,
+        "pg_exec_ms": 47.9763919999823,
+        "direct_tps": 126592.021632,
+        "direct_ms": 0.063,
+        "direct_transactions": 640436,
+        "read_tps": 72203.21585,
+        "read_ms": 0.111,
+        "read_transactions": 360283,
+        "mixed_tps": 8157.886995,
+        "mixed_ms": 0.981,
+        "mixed_transactions": 40762,
+        "pg_stop_ms": 267.41155200000503,
+        "pg_remove_ms": 18.248429999977816
+      }
+    },
+    {
+      "docker": {
+        "pg_ready_ms": 163.87565500001074,
+        "pg_exec_ms": 53.12585399998352,
+        "read_tps": 75147.190138,
+        "read_ms": 0.106,
+        "read_transactions": 375174,
+        "direct_tps": 116927.465747,
+        "direct_ms": 0.068,
+        "direct_transactions": 583257,
+        "mixed_tps": 8793.552422,
+        "mixed_ms": 0.91,
+        "mixed_transactions": 44514,
+        "pg_stop_ms": 865.712876000005,
+        "pg_remove_ms": 65.63319500000216
+      },
+      "nucleus": {
+        "pg_ready_ms": 297.5952260000049,
+        "pg_exec_ms": 80.92639300000155,
+        "read_tps": 128945.012281,
+        "read_ms": 0.062,
+        "read_transactions": 644053,
+        "direct_tps": 104318.987036,
+        "direct_ms": 0.077,
+        "direct_transactions": 520983,
+        "mixed_tps": 15365.766798,
+        "mixed_ms": 0.521,
+        "mixed_transactions": 76844,
+        "pg_stop_ms": 236.78630899998825,
+        "pg_remove_ms": 61.68866800001706
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 179.75488999998197,
+        "pg_exec_ms": 80.4406200000085,
+        "direct_tps": 124116.810705,
+        "direct_ms": 0.064,
+        "direct_transactions": 622155,
+        "read_tps": 90127.022665,
+        "read_ms": 0.089,
+        "read_transactions": 454074,
+        "mixed_tps": 7182.928278,
+        "mixed_ms": 1.114,
+        "mixed_transactions": 36098,
+        "pg_stop_ms": 341.2750159999996,
+        "pg_remove_ms": 77.33467800001381
+      },
+      "docker": {
+        "pg_ready_ms": 187.11260100000072,
+        "pg_exec_ms": 60.90099699998973,
+        "direct_tps": 56352.010423,
+        "direct_ms": 0.142,
+        "direct_transactions": 282515,
+        "read_tps": 40168.98251,
+        "read_ms": 0.199,
+        "read_transactions": 202330,
+        "mixed_tps": 5178.563458,
+        "mixed_ms": 1.545,
+        "mixed_transactions": 25871,
+        "pg_stop_ms": 369.289002000005,
+        "pg_remove_ms": 60.03569799999241
+      }
+    },
+    {
+      "docker": {
+        "pg_ready_ms": 281.7318749999977,
+        "pg_exec_ms": 139.0616029999801,
+        "read_tps": 46304.872905,
+        "read_ms": 0.173,
+        "read_transactions": 231106,
+        "direct_tps": 99297.387903,
+        "direct_ms": 0.081,
+        "direct_transactions": 497609,
+        "mixed_tps": 4983.359271,
+        "mixed_ms": 1.605,
+        "mixed_transactions": 25031,
+        "pg_stop_ms": 865.3833609999856,
+        "pg_remove_ms": 53.94478000001982
+      },
+      "nucleus": {
+        "pg_ready_ms": 1710.9228909999947,
+        "pg_exec_ms": 137.5415539999958,
+        "read_tps": 102126.881764,
+        "read_ms": 0.078,
+        "read_transactions": 505088,
+        "direct_tps": 108497.105962,
+        "direct_ms": 0.074,
+        "direct_transactions": 541991,
+        "mixed_tps": 14285.440041,
+        "mixed_ms": 0.56,
+        "mixed_transactions": 71438,
+        "pg_stop_ms": 392.82595800003037,
+        "pg_remove_ms": 159.94283399998676
+      }
+    },
+    {
+      "nucleus": {
+        "pg_ready_ms": 1128.9023910000105,
+        "pg_exec_ms": 332.45419799996307,
+        "direct_tps": 75834.168415,
+        "direct_ms": 0.105,
+        "direct_transactions": 377242,
+        "read_tps": 89404.909808,
+        "read_ms": 0.089,
+        "read_transactions": 446452,
+        "mixed_tps": 11874.162864,
+        "mixed_ms": 0.674,
+        "mixed_transactions": 59964,
+        "pg_stop_ms": 489.4828409999609,
+        "pg_remove_ms": 224.10887599998387
+      },
+      "docker": {
+        "pg_ready_ms": 1101.9478909999598,
+        "pg_exec_ms": 64.15890099998796,
+        "direct_tps": 122778.324698,
+        "direct_ms": 0.065,
+        "direct_transactions": 613857,
+        "read_tps": 53310.494596,
+        "read_ms": 0.15,
+        "read_transactions": 266007,
+        "mixed_tps": 8394.066734,
+        "mixed_ms": 0.953,
+        "mixed_transactions": 42044,
+        "pg_stop_ms": 242.14483800000744,
+        "pg_remove_ms": 37.22498900000937
+      }
+    }
+  ]
+}

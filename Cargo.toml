@@ -11,6 +11,7 @@ readme = "README.md"
 keywords = ["container", "isolation", "cgroups", "namespaces", "gvisor"]
 categories = ["command-line-utilities", "os::linux-apis"]
 exclude = [
+    "engine/**",
     "formal/**",
     "intent/**",
     "spec/**",

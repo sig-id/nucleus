@@ -1,0 +1,835 @@
+{
+  "driver": "p8hlllydhnhmfcy8f0bd8g9qchky0id1-nixos-test-driver-nucleus-engine-pgbench",
+  "cpu": "Intel(R) Core(TM) Ultra 7 265K",
+  "affinity": [
+    0,
+    2,
+    5,
+    8,
+    9
+  ],
+  "guests": {
+    "previous": {
+      "kernel": "6.18.66",
+      "cpus": 2,
+      "client": "Docker version 29.10.1, build v29.10.1",
+      "compose": "Docker Compose version 5.8.0",
+      "server": "0.1.0",
+      "runtime": "nucleus",
+      "image": "sha256:4ef60ac420188a9ef33539effa13eb881608248f697f5cdf0a10e059b6647188",
+      "layers": [
+        "sha256:824fd06e736d49f4683ecc57b4f7dffd5d863a6b79ad8d7b3dedd227e207e888"
+      ],
+      "postgres": {
+        "server": "18.7",
+        "client": "pgbench (PostgreSQL) 18.7",
+        "scale": 10,
+        "clients": 8,
+        "threads": 2,
+        "seconds": 1,
+        "storage": "tmpfs",
+        "protocol": "prepared",
+        "shared_buffers": "256MB",
+        "fsync": true,
+        "synchronous_commit": true,
+        "full_page_writes": true,
+        "jit": false,
+        "authentication": "scram-sha-256",
+        "transports": [
+          "compose TCP"
+        ],
+        "cpu": "guest user+nice+system+irq+softirq per transaction"
+      },
+      "workload": "persistent TCP bridges, current exec, same guest",
+      "runtime_path": "/nix/store/99cbdp554kbyf1k6h80dmd5ax2gf0s87-nucleus-0.10.0/bin/nucleus",
+      "package": "/nix/store/ld9qz8940kjr5f80ym9yim87arh546j7-nucleusd-0.1.0/bin/.nucleusd-wrapped"
+    },
+    "nucleus": {
+      "kernel": "6.18.66",
+      "cpus": 2,
+      "client": "Docker version 29.10.1, build v29.10.1",
+      "compose": "Docker Compose version 5.8.0",
+      "server": "0.1.0",
+      "runtime": "nucleus",
+      "image": "sha256:4ef60ac420188a9ef33539effa13eb881608248f697f5cdf0a10e059b6647188",
+      "layers": [
+        "sha256:824fd06e736d49f4683ecc57b4f7dffd5d863a6b79ad8d7b3dedd227e207e888"
+      ],
+      "postgres": {
+        "server": "18.7",
+        "client": "pgbench (PostgreSQL) 18.7",
+        "scale": 10,
+        "clients": 8,
+        "threads": 2,
+        "seconds": 1,
+        "storage": "tmpfs",
+        "protocol": "prepared",
+        "shared_buffers": "256MB",
+        "fsync": true,
+        "synchronous_commit": true,
+        "full_page_writes": true,
+        "jit": false,
+        "authentication": "scram-sha-256",
+        "transports": [
+          "compose TCP"
+        ],
+        "cpu": "guest user+nice+system+irq+softirq per transaction"
+      },
+      "workload": "persistent TCP bridges, current exec, same guest",
+      "runtime_path": "/nix/store/99cbdp554kbyf1k6h80dmd5ax2gf0s87-nucleus-0.10.0/bin/nucleus",
+      "package": "/nix/store/a8722c1cscd4grvbvshqs27zh1z104li-nucleusd-0.1.0/bin/.nucleusd-wrapped"
+    }
+  },
+  "warmups": [
+    {
+      "previous": {
+        "tcp_read_tps": 115156.928592,
+        "tcp_read_ms": 0.069,
+        "tcp_read_transactions": 113195,
+        "tcp_read_cpu_us": 18.021997438049382,
+        "tcp_mixed_tps": 18477.393017,
+        "tcp_mixed_ms": 0.433,
+        "tcp_mixed_transactions": 18213,
+        "tcp_mixed_cpu_us": 114.20413990007138
+      },
+      "nucleus": {
+        "tcp_read_tps": 128954.312979,
+        "tcp_read_ms": 0.062,
+        "tcp_read_transactions": 126270,
+        "tcp_read_cpu_us": 16.15585649798052,
+        "tcp_mixed_tps": 20823.327304,
+        "tcp_mixed_ms": 0.384,
+        "tcp_mixed_transactions": 20594,
+        "tcp_mixed_cpu_us": 101.00029134699427
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 148779.213997,
+        "tcp_read_ms": 0.054,
+        "tcp_read_transactions": 145856,
+        "tcp_read_cpu_us": 14.192079859587539,
+        "tcp_mixed_tps": 20902.606566,
+        "tcp_mixed_ms": 0.383,
+        "tcp_mixed_transactions": 20619,
+        "tcp_mixed_cpu_us": 98.93787283573403
+      },
+      "previous": {
+        "tcp_read_tps": 144824.835973,
+        "tcp_read_ms": 0.055,
+        "tcp_read_transactions": 141998,
+        "tcp_read_cpu_us": 14.50724658093776,
+        "tcp_mixed_tps": 20746.984233,
+        "tcp_mixed_ms": 0.386,
+        "tcp_mixed_transactions": 20568,
+        "tcp_mixed_cpu_us": 101.6141579152081
+      }
+    }
+  ],
+  "rounds": [
+    {
+      "previous": {
+        "tcp_read_tps": 79794.978488,
+        "tcp_read_ms": 0.1,
+        "tcp_read_transactions": 77934,
+        "tcp_read_cpu_us": 26.04768137141684,
+        "tcp_mixed_tps": 16910.213459,
+        "tcp_mixed_ms": 0.473,
+        "tcp_mixed_transactions": 16576,
+        "tcp_mixed_cpu_us": 124.27606177606178
+      },
+      "nucleus": {
+        "tcp_read_tps": 117063.649314,
+        "tcp_read_ms": 0.068,
+        "tcp_read_transactions": 115211,
+        "tcp_read_cpu_us": 17.706642594891115,
+        "tcp_mixed_tps": 20237.977688,
+        "tcp_mixed_ms": 0.395,
+        "tcp_mixed_transactions": 19881,
+        "tcp_mixed_cpu_us": 103.61651828378854
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 133281.662735,
+        "tcp_read_ms": 0.06,
+        "tcp_read_transactions": 131036,
+        "tcp_read_cpu_us": 15.644555694618273,
+        "tcp_mixed_tps": 17021.832681,
+        "tcp_mixed_ms": 0.47,
+        "tcp_mixed_transactions": 16803,
+        "tcp_mixed_cpu_us": 119.02636433970125
+      },
+      "previous": {
+        "tcp_read_tps": 123633.218204,
+        "tcp_read_ms": 0.065,
+        "tcp_read_transactions": 121776,
+        "tcp_read_cpu_us": 16.669951386151624,
+        "tcp_mixed_tps": 14405.501772,
+        "tcp_mixed_ms": 0.555,
+        "tcp_mixed_transactions": 14072,
+        "tcp_mixed_cpu_us": 145.67936327458784
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 83675.349009,
+        "tcp_read_ms": 0.096,
+        "tcp_read_transactions": 81857,
+        "tcp_read_cpu_us": 25.043673723688872,
+        "tcp_mixed_tps": 18142.754105,
+        "tcp_mixed_ms": 0.441,
+        "tcp_mixed_transactions": 17809,
+        "tcp_mixed_cpu_us": 115.67185131113482
+      },
+      "nucleus": {
+        "tcp_read_tps": 127312.458475,
+        "tcp_read_ms": 0.063,
+        "tcp_read_transactions": 125319,
+        "tcp_read_cpu_us": 16.597642815534755,
+        "tcp_mixed_tps": 19134.289339,
+        "tcp_mixed_ms": 0.418,
+        "tcp_mixed_transactions": 18898,
+        "tcp_mixed_cpu_us": 107.41877447348926
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 121932.495009,
+        "tcp_read_ms": 0.066,
+        "tcp_read_transactions": 119597,
+        "tcp_read_cpu_us": 17.14089818306479,
+        "tcp_mixed_tps": 13530.448085,
+        "tcp_mixed_ms": 0.591,
+        "tcp_mixed_transactions": 13302,
+        "tcp_mixed_cpu_us": 151.10509697789806
+      },
+      "previous": {
+        "tcp_read_tps": 82675.799791,
+        "tcp_read_ms": 0.097,
+        "tcp_read_transactions": 81519,
+        "tcp_read_cpu_us": 25.147511623057202,
+        "tcp_mixed_tps": 11634.348465,
+        "tcp_mixed_ms": 0.688,
+        "tcp_mixed_transactions": 11404,
+        "tcp_mixed_cpu_us": 176.25394598386532
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 130437.173215,
+        "tcp_read_ms": 0.061,
+        "tcp_read_transactions": 128103,
+        "tcp_read_cpu_us": 16.236934341896756,
+        "tcp_mixed_tps": 19201.085248,
+        "tcp_mixed_ms": 0.417,
+        "tcp_mixed_transactions": 18995,
+        "tcp_mixed_cpu_us": 106.87022900763358
+      },
+      "nucleus": {
+        "tcp_read_tps": 117213.34575,
+        "tcp_read_ms": 0.068,
+        "tcp_read_transactions": 114795,
+        "tcp_read_cpu_us": 18.03214425715406,
+        "tcp_mixed_tps": 15913.20511,
+        "tcp_mixed_ms": 0.503,
+        "tcp_mixed_transactions": 15744,
+        "tcp_mixed_cpu_us": 125.76219512195122
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 97676.663331,
+        "tcp_read_ms": 0.082,
+        "tcp_read_transactions": 96540,
+        "tcp_read_cpu_us": 21.44188937228092,
+        "tcp_mixed_tps": 18980.840835,
+        "tcp_mixed_ms": 0.421,
+        "tcp_mixed_transactions": 18627,
+        "tcp_mixed_cpu_us": 110.59215117839695
+      },
+      "previous": {
+        "tcp_read_tps": 98564.406927,
+        "tcp_read_ms": 0.081,
+        "tcp_read_transactions": 96155,
+        "tcp_read_cpu_us": 21.735739171129946,
+        "tcp_mixed_tps": 18139.60797,
+        "tcp_mixed_ms": 0.441,
+        "tcp_mixed_transactions": 17893,
+        "tcp_mixed_cpu_us": 115.12882132677584
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 85621.985743,
+        "tcp_read_ms": 0.093,
+        "tcp_read_transactions": 83992,
+        "tcp_read_cpu_us": 24.76426326316792,
+        "tcp_mixed_tps": 19375.096117,
+        "tcp_mixed_ms": 0.413,
+        "tcp_mixed_transactions": 19024,
+        "tcp_mixed_cpu_us": 106.70731707317073
+      },
+      "nucleus": {
+        "tcp_read_tps": 102777.285676,
+        "tcp_read_ms": 0.078,
+        "tcp_read_transactions": 100946,
+        "tcp_read_cpu_us": 20.803201711806313,
+        "tcp_mixed_tps": 19809.049364,
+        "tcp_mixed_ms": 0.404,
+        "tcp_mixed_transactions": 19532,
+        "tcp_mixed_cpu_us": 104.44398935080893
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 123039.315751,
+        "tcp_read_ms": 0.065,
+        "tcp_read_transactions": 120549,
+        "tcp_read_cpu_us": 17.420302117811016,
+        "tcp_mixed_tps": 22082.174716,
+        "tcp_mixed_ms": 0.362,
+        "tcp_mixed_transactions": 21910,
+        "tcp_mixed_cpu_us": 92.65175718849841
+      },
+      "previous": {
+        "tcp_read_tps": 119867.195227,
+        "tcp_read_ms": 0.067,
+        "tcp_read_transactions": 117805,
+        "tcp_read_cpu_us": 17.741182462544035,
+        "tcp_mixed_tps": 19109.872658,
+        "tcp_mixed_ms": 0.419,
+        "tcp_mixed_transactions": 18880,
+        "tcp_mixed_cpu_us": 109.63983050847457
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 135359.845063,
+        "tcp_read_ms": 0.059,
+        "tcp_read_transactions": 133353,
+        "tcp_read_cpu_us": 15.372732521953012,
+        "tcp_mixed_tps": 13362.971995,
+        "tcp_mixed_ms": 0.599,
+        "tcp_mixed_transactions": 13063,
+        "tcp_mixed_cpu_us": 157.69731302151115
+      },
+      "nucleus": {
+        "tcp_read_tps": 126247.277465,
+        "tcp_read_ms": 0.063,
+        "tcp_read_transactions": 124043,
+        "tcp_read_cpu_us": 16.687761502059768,
+        "tcp_mixed_tps": 11005.064377,
+        "tcp_mixed_ms": 0.727,
+        "tcp_mixed_transactions": 10750,
+        "tcp_mixed_cpu_us": 184.1860465116279
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 77344.09714,
+        "tcp_read_ms": 0.103,
+        "tcp_read_transactions": 74500,
+        "tcp_read_cpu_us": 27.516778523489933,
+        "tcp_mixed_tps": 12310.513745,
+        "tcp_mixed_ms": 0.65,
+        "tcp_mixed_transactions": 12123,
+        "tcp_mixed_cpu_us": 167.4503010805906
+      },
+      "previous": {
+        "tcp_read_tps": 79243.385203,
+        "tcp_read_ms": 0.101,
+        "tcp_read_transactions": 77365,
+        "tcp_read_cpu_us": 26.368512893427262,
+        "tcp_mixed_tps": 12188.001603,
+        "tcp_mixed_ms": 0.656,
+        "tcp_mixed_transactions": 11982,
+        "tcp_mixed_cpu_us": 170.25538307461193
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 88709.109736,
+        "tcp_read_ms": 0.09,
+        "tcp_read_transactions": 86954,
+        "tcp_read_cpu_us": 24.03569703521402,
+        "tcp_mixed_tps": 17505.248737,
+        "tcp_mixed_ms": 0.457,
+        "tcp_mixed_transactions": 17276,
+        "tcp_mixed_cpu_us": 117.50405186385737
+      },
+      "nucleus": {
+        "tcp_read_tps": 118312.827657,
+        "tcp_read_ms": 0.068,
+        "tcp_read_transactions": 115751,
+        "tcp_read_cpu_us": 17.62403780528894,
+        "tcp_mixed_tps": 18460.925403,
+        "tcp_mixed_ms": 0.433,
+        "tcp_mixed_transactions": 18253,
+        "tcp_mixed_cpu_us": 112.31030515531694
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 132219.052193,
+        "tcp_read_ms": 0.061,
+        "tcp_read_transactions": 129947,
+        "tcp_read_cpu_us": 15.929571286755369,
+        "tcp_mixed_tps": 22007.146839,
+        "tcp_mixed_ms": 0.364,
+        "tcp_mixed_transactions": 21672,
+        "tcp_mixed_cpu_us": 95.51495016611295
+      },
+      "previous": {
+        "tcp_read_tps": 144922.280161,
+        "tcp_read_ms": 0.055,
+        "tcp_read_transactions": 142657,
+        "tcp_read_cpu_us": 14.580427178477047,
+        "tcp_mixed_tps": 18860.665564,
+        "tcp_mixed_ms": 0.424,
+        "tcp_mixed_transactions": 18580,
+        "tcp_mixed_cpu_us": 110.8719052744887
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 136661.204433,
+        "tcp_read_ms": 0.059,
+        "tcp_read_transactions": 133603,
+        "tcp_read_cpu_us": 15.269118208423464,
+        "tcp_mixed_tps": 21768.429196,
+        "tcp_mixed_ms": 0.368,
+        "tcp_mixed_transactions": 21498,
+        "tcp_mixed_cpu_us": 96.75318634291563
+      },
+      "nucleus": {
+        "tcp_read_tps": 134025.214393,
+        "tcp_read_ms": 0.06,
+        "tcp_read_transactions": 131982,
+        "tcp_read_cpu_us": 15.75972481095907,
+        "tcp_mixed_tps": 21950.140049,
+        "tcp_mixed_ms": 0.364,
+        "tcp_mixed_transactions": 21723,
+        "tcp_mixed_cpu_us": 94.83036413018459
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 109012.551938,
+        "tcp_read_ms": 0.073,
+        "tcp_read_transactions": 107858,
+        "tcp_read_cpu_us": 17.893897531940144,
+        "tcp_mixed_tps": 20177.844464,
+        "tcp_mixed_ms": 0.396,
+        "tcp_mixed_transactions": 19930,
+        "tcp_mixed_cpu_us": 104.36527847466131
+      },
+      "previous": {
+        "tcp_read_tps": 88158.252858,
+        "tcp_read_ms": 0.091,
+        "tcp_read_transactions": 86159,
+        "tcp_read_cpu_us": 24.1414129690456,
+        "tcp_mixed_tps": 18929.772617,
+        "tcp_mixed_ms": 0.423,
+        "tcp_mixed_transactions": 18624,
+        "tcp_mixed_cpu_us": 109.5360824742268
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 139494.599241,
+        "tcp_read_ms": 0.057,
+        "tcp_read_transactions": 137060,
+        "tcp_read_cpu_us": 15.102874653436452,
+        "tcp_mixed_tps": 16293.702534,
+        "tcp_mixed_ms": 0.491,
+        "tcp_mixed_transactions": 16063,
+        "tcp_mixed_cpu_us": 120.1519018863226
+      },
+      "nucleus": {
+        "tcp_read_tps": 140569.261273,
+        "tcp_read_ms": 0.057,
+        "tcp_read_transactions": 138391,
+        "tcp_read_cpu_us": 15.029879110635807,
+        "tcp_mixed_tps": 15734.359544,
+        "tcp_mixed_ms": 0.508,
+        "tcp_mixed_transactions": 15541,
+        "tcp_mixed_cpu_us": 129.97876584518372
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 114348.469411,
+        "tcp_read_ms": 0.07,
+        "tcp_read_transactions": 111671,
+        "tcp_read_cpu_us": 18.447045338539102,
+        "tcp_mixed_tps": 20128.988733,
+        "tcp_mixed_ms": 0.397,
+        "tcp_mixed_transactions": 19931,
+        "tcp_mixed_cpu_us": 104.36004214540164
+      },
+      "previous": {
+        "tcp_read_tps": 147091.452459,
+        "tcp_read_ms": 0.054,
+        "tcp_read_transactions": 144654,
+        "tcp_read_cpu_us": 14.379139187302114,
+        "tcp_mixed_tps": 21383.848729,
+        "tcp_mixed_ms": 0.374,
+        "tcp_mixed_transactions": 21151,
+        "tcp_mixed_cpu_us": 97.39492222589948
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 133072.693677,
+        "tcp_read_ms": 0.06,
+        "tcp_read_transactions": 129921,
+        "tcp_read_cpu_us": 16.009728989154947,
+        "tcp_mixed_tps": 17643.144509,
+        "tcp_mixed_ms": 0.453,
+        "tcp_mixed_transactions": 17340,
+        "tcp_mixed_cpu_us": 117.07035755478663
+      },
+      "nucleus": {
+        "tcp_read_tps": 140399.76711,
+        "tcp_read_ms": 0.057,
+        "tcp_read_transactions": 137693,
+        "tcp_read_cpu_us": 15.033443965924194,
+        "tcp_mixed_tps": 17219.570333,
+        "tcp_mixed_ms": 0.465,
+        "tcp_mixed_transactions": 16962,
+        "tcp_mixed_cpu_us": 122.6270486970876
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 123325.820761,
+        "tcp_read_ms": 0.065,
+        "tcp_read_transactions": 120274,
+        "tcp_read_cpu_us": 17.210702229908375,
+        "tcp_mixed_tps": 17170.519339,
+        "tcp_mixed_ms": 0.466,
+        "tcp_mixed_transactions": 16912,
+        "tcp_mixed_cpu_us": 122.39829706717124
+      },
+      "previous": {
+        "tcp_read_tps": 124621.148747,
+        "tcp_read_ms": 0.064,
+        "tcp_read_transactions": 122902,
+        "tcp_read_cpu_us": 17.005418951685083,
+        "tcp_mixed_tps": 14266.823287,
+        "tcp_mixed_ms": 0.561,
+        "tcp_mixed_transactions": 14101,
+        "tcp_mixed_cpu_us": 145.3797603006879
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 103347.261517,
+        "tcp_read_ms": 0.077,
+        "tcp_read_transactions": 101110,
+        "tcp_read_cpu_us": 20.670556819305705,
+        "tcp_mixed_tps": 13652.675924,
+        "tcp_mixed_ms": 0.586,
+        "tcp_mixed_transactions": 13475,
+        "tcp_mixed_cpu_us": 150.64935064935065
+      },
+      "nucleus": {
+        "tcp_read_tps": 93158.833298,
+        "tcp_read_ms": 0.086,
+        "tcp_read_transactions": 91212,
+        "tcp_read_cpu_us": 22.694382318116038,
+        "tcp_mixed_tps": 13263.124595,
+        "tcp_mixed_ms": 0.603,
+        "tcp_mixed_transactions": 12997,
+        "tcp_mixed_cpu_us": 156.9592982996076
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 117158.295976,
+        "tcp_read_ms": 0.068,
+        "tcp_read_transactions": 114522,
+        "tcp_read_cpu_us": 17.987810202406525,
+        "tcp_mixed_tps": 21304.884805,
+        "tcp_mixed_ms": 0.376,
+        "tcp_mixed_transactions": 20959,
+        "tcp_mixed_cpu_us": 97.33288801946658
+      },
+      "previous": {
+        "tcp_read_tps": 83802.346412,
+        "tcp_read_ms": 0.095,
+        "tcp_read_transactions": 81909,
+        "tcp_read_cpu_us": 25.2719481375673,
+        "tcp_mixed_tps": 19904.448142,
+        "tcp_mixed_ms": 0.402,
+        "tcp_mixed_transactions": 19702,
+        "tcp_mixed_cpu_us": 103.54278753426048
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 125033.725305,
+        "tcp_read_ms": 0.064,
+        "tcp_read_transactions": 123735,
+        "tcp_read_cpu_us": 16.56766476744656,
+        "tcp_mixed_tps": 18813.148097,
+        "tcp_mixed_ms": 0.425,
+        "tcp_mixed_transactions": 18540,
+        "tcp_mixed_cpu_us": 110.57173678532902
+      },
+      "nucleus": {
+        "tcp_read_tps": 133613.418794,
+        "tcp_read_ms": 0.06,
+        "tcp_read_transactions": 130933,
+        "tcp_read_cpu_us": 15.580487730365912,
+        "tcp_mixed_tps": 20289.47054,
+        "tcp_mixed_ms": 0.394,
+        "tcp_mixed_transactions": 20035,
+        "tcp_mixed_cpu_us": 103.31919141502371
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 154177.397186,
+        "tcp_read_ms": 0.052,
+        "tcp_read_transactions": 150985,
+        "tcp_read_cpu_us": 13.64373944431566,
+        "tcp_mixed_tps": 20217.16838,
+        "tcp_mixed_ms": 0.396,
+        "tcp_mixed_transactions": 19952,
+        "tcp_mixed_cpu_us": 102.24538893344025
+      },
+      "previous": {
+        "tcp_read_tps": 145411.136002,
+        "tcp_read_ms": 0.055,
+        "tcp_read_transactions": 143126,
+        "tcp_read_cpu_us": 14.392912538602351,
+        "tcp_mixed_tps": 11441.237949,
+        "tcp_mixed_ms": 0.699,
+        "tcp_mixed_transactions": 10865,
+        "tcp_mixed_cpu_us": 172.11228716060745
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 72738.232368,
+        "tcp_read_ms": 0.11,
+        "tcp_read_transactions": 70472,
+        "tcp_read_cpu_us": 26.109660574412533,
+        "tcp_mixed_tps": 18637.759593,
+        "tcp_mixed_ms": 0.429,
+        "tcp_mixed_transactions": 18273,
+        "tcp_mixed_cpu_us": 112.1873802878564
+      },
+      "nucleus": {
+        "tcp_read_tps": 98528.989718,
+        "tcp_read_ms": 0.081,
+        "tcp_read_transactions": 96472,
+        "tcp_read_cpu_us": 20.731403930674187,
+        "tcp_mixed_tps": 20837.509136,
+        "tcp_mixed_ms": 0.384,
+        "tcp_mixed_transactions": 20584,
+        "tcp_mixed_cpu_us": 100.56354450058298
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 120138.797758,
+        "tcp_read_ms": 0.067,
+        "tcp_read_transactions": 118098,
+        "tcp_read_cpu_us": 17.273789564598893,
+        "tcp_mixed_tps": 18512.381954,
+        "tcp_mixed_ms": 0.432,
+        "tcp_mixed_transactions": 18268,
+        "tcp_mixed_cpu_us": 111.12327567330851
+      },
+      "previous": {
+        "tcp_read_tps": 117179.188719,
+        "tcp_read_ms": 0.068,
+        "tcp_read_transactions": 114663,
+        "tcp_read_cpu_us": 17.965690763367434,
+        "tcp_mixed_tps": 19493.347484,
+        "tcp_mixed_ms": 0.41,
+        "tcp_mixed_transactions": 19212,
+        "tcp_mixed_cpu_us": 106.1836352279825
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 116676.492712,
+        "tcp_read_ms": 0.069,
+        "tcp_read_transactions": 114784,
+        "tcp_read_cpu_us": 18.12099247281851,
+        "tcp_mixed_tps": 18901.602386,
+        "tcp_mixed_ms": 0.423,
+        "tcp_mixed_transactions": 18680,
+        "tcp_mixed_cpu_us": 110.27837259100643
+      },
+      "nucleus": {
+        "tcp_read_tps": 113800.832926,
+        "tcp_read_ms": 0.07,
+        "tcp_read_transactions": 111133,
+        "tcp_read_cpu_us": 18.44636606588502,
+        "tcp_mixed_tps": 19829.041886,
+        "tcp_mixed_ms": 0.403,
+        "tcp_mixed_transactions": 19646,
+        "tcp_mixed_cpu_us": 103.32892191794767
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 131401.178509,
+        "tcp_read_ms": 0.061,
+        "tcp_read_transactions": 128557,
+        "tcp_read_cpu_us": 16.257379994866092,
+        "tcp_mixed_tps": 18846.617374,
+        "tcp_mixed_ms": 0.424,
+        "tcp_mixed_transactions": 18625,
+        "tcp_mixed_cpu_us": 110.06711409395973
+      },
+      "previous": {
+        "tcp_read_tps": 136718.523026,
+        "tcp_read_ms": 0.059,
+        "tcp_read_transactions": 134118,
+        "tcp_read_cpu_us": 15.359608702784115,
+        "tcp_mixed_tps": 17598.973249,
+        "tcp_mixed_ms": 0.455,
+        "tcp_mixed_transactions": 17305,
+        "tcp_mixed_cpu_us": 119.04073967061542
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 127698.39879,
+        "tcp_read_ms": 0.063,
+        "tcp_read_transactions": 125337,
+        "tcp_read_cpu_us": 16.6750440811572,
+        "tcp_mixed_tps": 18535.696252,
+        "tcp_mixed_ms": 0.432,
+        "tcp_mixed_transactions": 18244,
+        "tcp_mixed_cpu_us": 112.91383468537602
+      },
+      "nucleus": {
+        "tcp_read_tps": 127244.380638,
+        "tcp_read_ms": 0.063,
+        "tcp_read_transactions": 125770,
+        "tcp_read_cpu_us": 16.538125149081658,
+        "tcp_mixed_tps": 20798.544576,
+        "tcp_mixed_ms": 0.385,
+        "tcp_mixed_transactions": 20601,
+        "tcp_mixed_cpu_us": 100.48055919615553
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 140011.677727,
+        "tcp_read_ms": 0.057,
+        "tcp_read_transactions": 137641,
+        "tcp_read_cpu_us": 14.675859663908284,
+        "tcp_mixed_tps": 22690.228437,
+        "tcp_mixed_ms": 0.353,
+        "tcp_mixed_transactions": 22329,
+        "tcp_mixed_cpu_us": 91.80885843521878
+      },
+      "previous": {
+        "tcp_read_tps": 138664.662945,
+        "tcp_read_ms": 0.058,
+        "tcp_read_transactions": 135639,
+        "tcp_read_cpu_us": 15.408547689086472,
+        "tcp_mixed_tps": 19240.855791,
+        "tcp_mixed_ms": 0.416,
+        "tcp_mixed_transactions": 18929,
+        "tcp_mixed_cpu_us": 109.35601458080194
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 140595.102095,
+        "tcp_read_ms": 0.057,
+        "tcp_read_transactions": 138577,
+        "tcp_read_cpu_us": 14.93754374824105,
+        "tcp_mixed_tps": 17340.805056,
+        "tcp_mixed_ms": 0.461,
+        "tcp_mixed_transactions": 17032,
+        "tcp_mixed_cpu_us": 122.71019257867543
+      },
+      "nucleus": {
+        "tcp_read_tps": 119266.224321,
+        "tcp_read_ms": 0.067,
+        "tcp_read_transactions": 116351,
+        "tcp_read_cpu_us": 17.36126032436335,
+        "tcp_mixed_tps": 18694.590189,
+        "tcp_mixed_ms": 0.428,
+        "tcp_mixed_transactions": 18453,
+        "tcp_mixed_cpu_us": 110.00921259415813
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 108123.33533,
+        "tcp_read_ms": 0.074,
+        "tcp_read_transactions": 106318,
+        "tcp_read_cpu_us": 19.563949660452604,
+        "tcp_mixed_tps": 17703.241607,
+        "tcp_mixed_ms": 0.452,
+        "tcp_mixed_transactions": 17464,
+        "tcp_mixed_cpu_us": 117.3843334860284
+      },
+      "previous": {
+        "tcp_read_tps": 123763.291961,
+        "tcp_read_ms": 0.065,
+        "tcp_read_transactions": 121103,
+        "tcp_read_cpu_us": 17.258036547401797,
+        "tcp_mixed_tps": 15535.389831,
+        "tcp_mixed_ms": 0.515,
+        "tcp_mixed_transactions": 15305,
+        "tcp_mixed_cpu_us": 131.98301208755308
+      }
+    },
+    {
+      "previous": {
+        "tcp_read_tps": 114821.629108,
+        "tcp_read_ms": 0.07,
+        "tcp_read_transactions": 113083,
+        "tcp_read_cpu_us": 18.305138703430224,
+        "tcp_mixed_tps": 17023.36256,
+        "tcp_mixed_ms": 0.47,
+        "tcp_mixed_transactions": 16808,
+        "tcp_mixed_cpu_us": 121.3707758210376
+      },
+      "nucleus": {
+        "tcp_read_tps": 98850.361825,
+        "tcp_read_ms": 0.081,
+        "tcp_read_transactions": 97136,
+        "tcp_read_cpu_us": 21.20737934442431,
+        "tcp_mixed_tps": 18485.640745,
+        "tcp_mixed_ms": 0.433,
+        "tcp_mixed_transactions": 18242,
+        "tcp_mixed_cpu_us": 111.82984321894529
+      }
+    },
+    {
+      "nucleus": {
+        "tcp_read_tps": 130314.232902,
+        "tcp_read_ms": 0.061,
+        "tcp_read_transactions": 127605,
+        "tcp_read_cpu_us": 16.143568042004624,
+        "tcp_mixed_tps": 18254.737672,
+        "tcp_mixed_ms": 0.438,
+        "tcp_mixed_transactions": 18020,
+        "tcp_mixed_cpu_us": 113.76248612652608
+      },
+      "previous": {
+        "tcp_read_tps": 122499.622777,
+        "tcp_read_ms": 0.065,
+        "tcp_read_transactions": 120154,
+        "tcp_read_cpu_us": 16.89498476954575,
+        "tcp_mixed_tps": 19964.813519,
+        "tcp_mixed_ms": 0.401,
+        "tcp_mixed_transactions": 19598,
+        "tcp_mixed_cpu_us": 106.13327890601082
+      }
+    }
+  ]
+}

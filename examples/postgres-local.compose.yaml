@@ -1,0 +1,15 @@
+# Overlay for an existing postgres + app project on one Docker host.
+# The server must create its socket here and authenticate local clients.
+# Verify pg_hba.conf first. Local "trust" can bypass the app password.
+services:
+  postgres:
+    volumes:
+      - pg_socket:/var/run/postgresql
+  app:
+    environment:
+      PGHOST: /run/pg-local
+      PGPORT: "5432"
+    volumes:
+      - pg_socket:/run/pg-local:ro
+volumes:
+  pg_socket: {}

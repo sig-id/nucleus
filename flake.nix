@@ -23,6 +23,7 @@
     {
       # NixOS module for declarative Nucleus service management
       nixosModules.default = import ./nix/module.nix;
+      nixosModules.engine = import ./nix/engine-module.nix;
       nixosModules.nucleus = self.nixosModules.default;
 
       # Helper: build a minimal rootfs for a Nucleus production container.
@@ -262,7 +263,7 @@
                   rootString = toString srcRoot;
                   relativePath = lib.removePrefix "${rootString}/" pathString;
                 in
-                craneLib.filterCargoSources path type
+                (relativePath != "engine" && craneLib.filterCargoSources path type)
                 || relativePath == "formal"
                 || lib.hasPrefix "formal/" relativePath
                 || relativePath == "intent"
@@ -330,6 +331,15 @@
             wrapProgram $out/bin/nucleus --prefix PATH : "${runtimePath}"
           '';
         }) else null;
+
+        engine = import ./nix/engine.nix {
+          inherit pkgs;
+          nucleus = my-crate;
+          rustPlatform = pkgs.makeRustPlatform {
+            cargo = rustToolchain;
+            rustc = rustToolchain;
+          };
+        };
 
         # Apalache - TLA+ model checker
         apalacheVersion = "0.63.0";
@@ -411,7 +421,79 @@
             partitionType = "count";
           });
         } // lib.optionalAttrs (cargoLockExists && pkgs.stdenv.hostPlatform.isLinux) {
+          engine-socket = pkgs.runCommand "nucleus-engine-socket" { } ''
+            ${pkgs.python3}/bin/python3 ${./nix/tests/engine-socket.py} ${engine}/bin/nucleusd
+            touch "$out"
+          '';
+
+          engine-models = pkgs.runCommand "nucleus-engine-models" {
+            nativeBuildInputs = [ pkgs.tlaplus apalache ];
+          } ''
+            export HOME=$TMPDIR
+            cp ${./spec/EngineOwnership.tla} EngineOwnership.tla
+            cp ${./spec/EngineOwnership.cfg} EngineOwnership.cfg
+            cp ${./spec/EngineAuthority.tla} EngineAuthority.tla
+            cp ${./spec/EngineAuthority.cfg} EngineAuthority.cfg
+            cp ${./spec/EngineRegistry.tla} EngineRegistry.tla
+            cp ${./spec/EngineRegistry.cfg} EngineRegistry.cfg
+            cp ${./spec/EngineConsole.tla} EngineConsole.tla
+            cp ${./spec/EngineConsole.cfg} EngineConsole.cfg
+            cp ${./spec/EngineExec.tla} EngineExec.tla
+            cp ${./spec/EngineExec.cfg} EngineExec.cfg
+            cp ${./spec/EngineShortJob.tla} EngineShortJob.tla
+            cp ${./spec/EngineShortJob.cfg} EngineShortJob.cfg
+            cp ${./spec/EngineEvents.tla} EngineEvents.tla
+            cp ${./spec/EngineEvents.cfg} EngineEvents.cfg
+            cp ${./spec/EnginePrune.tla} EnginePrune.tla
+            cp ${./spec/EnginePrune.cfg} EnginePrune.cfg
+            cp ${./spec/EngineArchive.tla} EngineArchive.tla
+            cp ${./spec/EngineArchive.cfg} EngineArchive.cfg
+            cp ${./spec/EngineNetwork.tla} EngineNetwork.tla
+            cp ${./spec/EngineNetwork.cfg} EngineNetwork.cfg
+            cp ${./spec/EngineRelease.tla} EngineRelease.tla
+            cp ${./spec/EngineRelease.cfg} EngineRelease.cfg
+            cp ${./spec/EngineAliases.tla} EngineAliases.tla
+            cp ${./spec/EngineAliases.cfg} EngineAliases.cfg
+            cp ${./spec/EngineAddresses.tla} EngineAddresses.tla
+            cp ${./spec/EngineAddresses.cfg} EngineAddresses.cfg
+            cp ${./spec/EngineDNS.tla} EngineDNS.tla
+            cp ${./spec/EngineDNS.cfg} EngineDNS.cfg
+            cp ${./spec/EngineCommit.tla} EngineCommit.tla
+            cp ${./spec/EngineCommit.cfg} EngineCommit.cfg
+            cp ${./formal/tla/NucleusEngine_Engine_Lifecycle.tla} NucleusEngine_Engine_Lifecycle.tla
+            tlc EngineOwnership.tla
+            tlc EngineAuthority.tla
+            ${pkgs.python3}/bin/python3 ${./nix/tests/engine-authority.py}
+            tlc EngineRegistry.tla
+            tlc EngineConsole.tla
+            tlc EngineExec.tla
+            tlc EngineShortJob.tla
+            tlc EngineEvents.tla
+            tlc EnginePrune.tla
+            tlc EngineArchive.tla
+            tlc EngineNetwork.tla
+            tlc EngineRelease.tla
+            tlc EngineAliases.tla
+            tlc EngineAddresses.tla
+            tlc EngineDNS.tla
+            tlc EngineCommit.tla
+            apalache-mc check --length=10 --inv=TypeOK,HistoryConsistent NucleusEngine_Engine_Lifecycle.tla
+            touch "$out"
+          '';
+
           # These boot VMs, so they need a builder with the kvm feature.
+          engine = import ./nix/tests/engine.nix {
+            inherit pkgs engine;
+            nucleus = my-crate;
+          };
+          engine-rootless = import ./nix/tests/engine-rootless.nix {
+            inherit pkgs engine;
+            nucleus = my-crate;
+          };
+          engine-reference = import ./nix/tests/engine-reference.nix {
+            inherit pkgs;
+            nucleus = my-crate;
+          };
           oci-engines = import ./nix/tests/oci-engines.nix {
             inherit pkgs;
             nucleus = my-crate;
@@ -422,7 +504,27 @@
           };
         };
 
-        packages = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux { inherit gvisor; } // lib.optionalAttrs cargoLockExists {
+        packages = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          inherit gvisor;
+          nucleusd = engine;
+          engine-benchmark = import ./nix/tests/engine-benchmark.nix { inherit pkgs engine; };
+          engine-pgbench = import ./nix/tests/engine-benchmark.nix { inherit pkgs engine; postgres = true; };
+          engine-pg-tcp = import ./nix/tests/engine-benchmark.nix {
+            inherit pkgs engine;
+            postgres = true;
+            tcpPg = true;
+          };
+          engine-pg-local = import ./nix/tests/engine-benchmark.nix {
+            inherit pkgs engine;
+            postgres = true;
+            localPg = true;
+          };
+          engine-pg-startup = import ./nix/tests/engine-benchmark.nix {
+            inherit pkgs engine;
+            postgres = true;
+            startup = true;
+          };
+        } // lib.optionalAttrs cargoLockExists {
           default = my-crate;
           agent-toolchain-rootfs = self.lib.mkAgentToolchainRootfs {
             inherit pkgs;
@@ -436,8 +538,10 @@
         };
 
         devShells.default = craneLib.devShell {
-          # The VM tests' inputs are of no use in a shell.
-          checks = removeAttrs self.checks.${system} [ "oci-engines" "oci-features" ];
+          # The VM and optional engine checks have separate dependencies.
+          checks = removeAttrs self.checks.${system} [
+            "oci-engines" "oci-features" "engine" "engine-rootless" "engine-reference" "engine-models" "engine-socket"
+          ];
 
           OPENSSL_DIR = "${pkgs.openssl.dev}";
           OPENSSL_LIB_DIR = "${pkgs.openssl.out}/lib";

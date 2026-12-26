@@ -1,0 +1,65 @@
+--- a/pkg/cmd/container/create.go
++++ b/pkg/cmd/container/create.go
+@@ -67,0 +68 @@
++	"github.com/containerd/nerdctl/v2/pkg/ocihook/state"
+@@ -375 +376,8 @@
+-		hookOpt, err := withNerdctlOCIHook(options.NerdctlCmd, options.NerdctlArgs)
++		// In the engine's immutable none/host modes there are no CNI
++		// resources to release. Keep the name until RemoveContainer deletes
++		// the container, including across stop/start and failed starts.
++		networks := netLabelOpts.NetworkSlice
++		keepName := options.GOptions.Namespace == "nucleus" && !options.Rm &&
++			len(networks) == 1 && (networks[0] == "none" || networks[0] == "host") &&
++			len(netLabelOpts.PortMappings) == 0
++		hookOpt, err := withNerdctlOCIHook(options.NerdctlCmd, options.NerdctlArgs, keepName)
+@@ -482,0 +491,7 @@
++	networks := netLabelOpts.NetworkSlice
++	if options.GOptions.Namespace == "nucleus" && !rootlessutil.IsRootless() &&
++		len(networks) > 0 && networks[0] != "host" && networks[0] != "none" {
++		if err := state.RecordFresh(internalLabels.stateDir, "nucleus-"+id); err != nil {
++			return nil, generateRemoveOrphanedDirsFunc(ctx, id, dataStore, internalLabels), err
++		}
++	}
+@@ -699 +714 @@
+-func withNerdctlOCIHook(cmd string, args []string) (oci.SpecOpts, error) {
++func withNerdctlOCIHook(cmd string, args []string, keepName bool) (oci.SpecOpts, error) {
+@@ -735,0 +751,3 @@
++		if keepName {
++			return nil
++		}
+--- a/pkg/containerutil/containerutil.go
++++ b/pkg/containerutil/containerutil.go
+@@ -287,3 +287,8 @@
+-	statusC, err := task.Wait(ctx)
+-	if err != nil {
+-		return err
++	// nucleusd monitors detached tasks itself. Only the attached
++	// branch below consumes statusC in the engine namespace.
++	var statusC <-chan containerd.ExitStatus
++	if isAttach || namespace != "nucleus" {
++		statusC, err = task.Wait(ctx)
++		if err != nil {
++			return err
++		}
+--- a/pkg/logging/logging.go
++++ b/pkg/logging/logging.go
+@@ -250 +250,10 @@
+-	ticker := time.NewTicker(100 * time.Millisecond)
++	// Logger setup precedes task registration. Probe sooner for the
++	// engine's short jobs, but preserve the original grace period for
++	// concluding that a missing task has already disappeared.
++	const normal = 100 * time.Millisecond
++	interval := normal
++	if config.Namespace == "nucleus" {
++		interval = 10 * time.Millisecond
++	}
++	grace := time.Now().Add(normal)
++	ticker := time.NewTicker(interval)
+@@ -270,0 +280,7 @@
++			}
++			if interval != normal {
++				if time.Now().Before(grace) {
++					continue
++				}
++				interval = normal
++				ticker.Reset(normal)

@@ -8,6 +8,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Experimental `nucleusd` service for Docker CLI, Compose and Buildx on a
+  dedicated Unix socket, with a NixOS module and an offline VM compatibility test.
+- Added optional NixOS installation of the stock client and Compose, and
+  opt-in use of the default Docker socket when no other engine owns it.
+- Added a rootless NixOS user service with a private engine socket,
+  containerd, networking and optional BuildKit worker.
+- Added privileged launch and exec, rootful device mappings and cgroup
+  rules, and CDI-backed GPU requests for Docker CLI and Compose.
+- The engine supports password-authenticated registries, image save and
+  load, live cgroup statistics, process listings and partial resource updates.
+- Added `docker cp` for created, running and exited containers, including
+  stopped transfers with named volumes and directory bind mounts.
+- Added `docker network connect` and `disconnect` for secondary bridges
+  on created, running and exited containers in the packaged engine.
+- Added static IPv4 requests per user-defined bridge for Docker and
+  Compose, including live attachment, conflict handling and restart.
+- Added network-scoped DNS for Docker and Compose services and aliases
+  on user-defined bridges, including TCP and UDP queries and forwarding.
+- Added filesystem diffs, export, tagged commit and import from stdin,
+  plus image history and versioned disk usage reports.
+- Added per-network aliases for Docker and Compose through managed
+  peer hosts files, including alias changes on live and stopped containers.
+- Added interactive run, attach, exec, Compose exec, terminal resizing
+  and piped stdin to the experimental Docker-compatible engine.
+- Preserved exec exit codes with environment overrides and honored
+  individual stdout and stderr requests for nonterminal logs, attach and exec.
+- Added daemon clock reporting and bounded event replay for foreground
+  Compose, `up --wait` and filtered `docker events` subscriptions.
+- Added container, network, volume, image and build cache pruning to
+  `nucleusd`, including anonymous volume tracking and protection for
+  resources referenced by stopped containers.
 - Hardened mode for containers of Docker and Podman, chosen with a runtime
   registered with `--hardened` or the annotation `dev.nucleus.hardened=true`. It
   drops all capabilities, adds Nucleus' syscall allowlist to the engine's
@@ -16,6 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `benches/oci_runtimes.py` compares Nucleus with `runc` and other OCI runtimes.
 
 ### Changed
+- The packaged `nucleusd` checks local image tags directly, skips redundant
+  network cleanup on a fresh bridge start and batches IPv4 NAT and
+  forwarding rules with checks for shared firewall state.
+  [PostgreSQL startup measurements](benches/engine.md#engine-startup-changes)
+  compare the engine builds with the same Nucleus runtime.
 - The README compares container start with `runc`, `crun` and `youki`. It used to
   compare Nucleus alone with all of `docker run`.
 

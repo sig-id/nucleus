@@ -1,0 +1,126 @@
+{
+  "driver": "vvxypxgky5vjrgpdim5jlinab1lsp1jl-nixos-test-driver-nucleus-engine-benchmark",
+  "cpu": "Intel(R) Core(TM) Ultra 7 265K",
+  "affinity": [
+    1,
+    3,
+    4,
+    6,
+    7
+  ],
+  "guest": "candidate",
+  "packages": {
+    "previous": "/nix/store/ajp7hyhag45b5dgq4xpza9s7jxpkv758-nucleusd-0.1.0/bin/.nucleusd-wrapped",
+    "nucleus": "/nix/store/mwncjk7yhvm3k70ajigd397w6iviq6z6-nucleusd-0.1.0/bin/.nucleusd-wrapped"
+  },
+  "metric": "daemon_ms",
+  "order": "Previous first in even pairs and optimized first in odd pairs. Pair zero is the first measured pair.",
+  "warmups": [
+    {
+      "previous": 244.724767,
+      "nucleus": 194.630028
+    },
+    {
+      "previous": 182.488433,
+      "nucleus": 203.217177
+    }
+  ],
+  "rounds": [
+    {
+      "previous": 200.974354,
+      "nucleus": 161.126608
+    },
+    {
+      "previous": 205.191918,
+      "nucleus": 188.862922
+    },
+    {
+      "previous": 220.997208,
+      "nucleus": 373.200955
+    },
+    {
+      "previous": 176.750056,
+      "nucleus": 210.468981
+    },
+    {
+      "previous": 279.141745,
+      "nucleus": 154.581411
+    },
+    {
+      "previous": 188.842647,
+      "nucleus": 181.070714
+    },
+    {
+      "previous": 192.737968,
+      "nucleus": 185.616361
+    },
+    {
+      "previous": 183.982945,
+      "nucleus": 168.190992
+    },
+    {
+      "previous": 191.019029,
+      "nucleus": 208.969139
+    },
+    {
+      "previous": 201.401415,
+      "nucleus": 179.866011
+    },
+    {
+      "previous": 129.238726,
+      "nucleus": 201.532605
+    },
+    {
+      "previous": 210.322939,
+      "nucleus": 210.181285
+    },
+    {
+      "previous": 127.32613,
+      "nucleus": 265.271088
+    },
+    {
+      "previous": 223.549539,
+      "nucleus": 205.971581
+    },
+    {
+      "previous": 359.004268,
+      "nucleus": 187.926787
+    },
+    {
+      "previous": 246.981627,
+      "nucleus": 196.939585
+    },
+    {
+      "previous": 283.297626,
+      "nucleus": 338.182122
+    },
+    {
+      "previous": 215.392774,
+      "nucleus": 195.617032
+    },
+    {
+      "previous": 215.242415,
+      "nucleus": 199.764029
+    },
+    {
+      "previous": 284.759767,
+      "nucleus": 205.03033
+    },
+    {
+      "previous": 172.492443,
+      "nucleus": 197.606495
+    },
+    {
+      "previous": 381.983562,
+      "nucleus": 259.342346
+    },
+    {
+      "previous": 315.277287,
+      "nucleus": 297.72275
+    },
+    {
+      "previous": 203.207361,
+      "nucleus": 280.602824
+    }
+  ]
+}

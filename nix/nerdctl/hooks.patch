@@ -1,0 +1,250 @@
+--- a/cmd/nerdctl/network/network.go
++++ b/cmd/nerdctl/network/network.go
+@@ -34,0 +35,2 @@
++		endpointCommand(),
++		releaseCommand(),
+--- a/pkg/ocihook/ocihook.go
++++ b/pkg/ocihook/ocihook.go
+@@ -120,0 +121,4 @@
++	state.Annotations[labels.Networks], err = hookNetworks(event, containerStateDir, state.Annotations[labels.Networks])
++	if err != nil {
++		return err
++	}
+@@ -176,0 +181,5 @@
++	ports, err := portutil.LoadPortMappings(o.dataStore, namespace, o.state.ID, o.state.Annotations)
++	if err != nil {
++		return nil, err
++	}
++	o.ports = ports
+@@ -187,0 +192,4 @@
++		addresses, err := hookAddresses(o.state.Annotations)
++		if err != nil {
++			return nil, err
++		}
+@@ -189 +197,4 @@
+-		for _, netstr := range networks {
++		for index, netstr := range networks {
++			if netstr == "" {
++				continue
++			}
+@@ -193 +209,9 @@
+-			cniOpts = append(cniOpts, cni.WithConfListBytes(netw.Bytes))
++			config := netw.Bytes
++			if namespace == "nucleus" && !rootlessutil.IsRootlessChild() {
++				config = netutil.BridgePlugins(config, len(ports) != 0, o.state.Annotations[labels.MACAddress] != "")
++			}
++			endpoint, err := netutil.Endpoint(config, index, addresses[netstr])
++			if err != nil {
++				return nil, err
++			}
++			cniOpts = append(cniOpts, endpoint)
+@@ -213,5 +232,0 @@
+-	ports, err := portutil.LoadPortMappings(o.dataStore, namespace, o.state.ID, o.state.Annotations)
+-	if err != nil {
+-		return nil, err
+-	}
+-	o.ports = ports
+@@ -560,0 +576,4 @@
++	aliases, err := state.ReadAliases(opts.state.Annotations)
++	if err != nil {
++		return err
++	}
+@@ -561,0 +581 @@
++		Aliases:    aliases,
+@@ -579 +604,10 @@
+-	_ = opts.cni.Remove(ctx, opts.fullID, "", namespaceOpts...)
++	fresh := false
++	if opts.state.Annotations[labels.Namespace] == "nucleus" && !rootlessutil.IsRootlessChild() {
++		fresh, err = state.ConsumeFresh(opts.state.Annotations[labels.StateDir], opts.fullID)
++		if err != nil {
++			return err
++		}
++	}
++	if !fresh {
++		_ = opts.cni.Remove(ctx, opts.fullID, "", namespaceOpts...)
++	}
+@@ -604,0 +625,4 @@
++		return err
++	}
++	if err := hostsstore.SyncDNS(hs, hsMeta, nsPath, opts.state.Annotations[labels.StateDir], true); err != nil {
++		_ = hs.Release(hsMeta.ID)
+@@ -733,3 +758,6 @@
+-		if err := opts.cni.Remove(ctx, opts.fullID, "", namespaceOpts...); err != nil {
+-			log.L.WithError(err).Errorf("failed to call cni.Remove")
+-			return err
++		a := opts.state.Annotations
++		if ns != "nucleus" || rootlessutil.IsRootlessChild() || !state.AlreadyReleased(a[labels.StateDir], opts.fullID, a[labels.Networks]) {
++			if err := opts.cni.Remove(ctx, opts.fullID, "", namespaceOpts...); err != nil {
++				log.L.WithError(err).Errorf("failed to call cni.Remove")
++				return err
++			}
+--- a/pkg/inspecttypes/dockercompat/dockercompat.go
++++ b/pkg/inspecttypes/dockercompat/dockercompat.go
+@@ -27,0 +28 @@
++	"crypto/sha256"
+@@ -308 +309 @@
+-	// TODO IPAMConfig *EndpointIPAMConfig
++	IPAMConfig map[string]string
+@@ -310 +311 @@
+-	// TODO Aliases    []string
++	Aliases []string
+@@ -312 +313 @@
+-	// TODO NetworkID           string
++	NetworkID string
+@@ -814,3 +814,0 @@
+-	if n == nil {
+-		return res, nil
+-	}
+@@ -824,0 +823,7 @@
++			if n != nil {
++				var err error
++				networksJSON, err = state.ReadSlots(spec.Annotations[labels.StateDir], networksJSON)
++				if err != nil {
++					return nil, err
++				}
++			}
+@@ -830,0 +836,23 @@
++	var addresses state.Addresses
++	var aliases state.Aliases
++	if spec != nil {
++		var err error
++		addresses, err = state.ReadAddresses(spec.Annotations)
++		if err != nil {
++			return nil, err
++		}
++		aliases, err = state.ReadAliases(spec.Annotations)
++		if err != nil {
++			return nil, err
++		}
++	}
++	// nerdctl identifies bridge networks by the SHA-256 of their name.
++	networkID := func(name string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(name))) }
++	if n == nil {
++		for _, name := range networks {
++			if name != "" && name != "host" && name != "none" && !strings.Contains(name, ":") {
++				res.Networks[name] = &NetworkEndpointSettings{NetworkID: networkID(name), Aliases: aliases[name], IPAMConfig: addresses.IPAMConfig(name)}
++			}
++		}
++		return res, nil
++	}
+@@ -860 +888,7 @@
+-		res.Networks[cniNetworkName(x.Name, networks)] = nes
++		name := cniNetworkName(x.Name, networks)
++		if name != "" && !strings.HasPrefix(name, "unknown-") {
++			nes.NetworkID = networkID(name)
++		}
++		nes.Aliases = aliases[name]
++		nes.IPAMConfig = addresses.IPAMConfig(name)
++		res.Networks[name] = nes
+--- a/pkg/cmd/container/kill.go
++++ b/pkg/cmd/container/kill.go
+@@ -42,0 +43,2 @@
++	"github.com/containerd/nerdctl/v2/pkg/ocihook/state"
++	"github.com/containerd/nerdctl/v2/pkg/ocihook"
+@@ -64,3 +66,2 @@
+-			if err := cleanupNetwork(ctx, found.Container, options.GOptions); err != nil {
+-				return fmt.Errorf("unable to cleanup network for container: %s, %q", found.Req, err)
+-			}
++			// A signal need not terminate the task. The nucleusd exit
++			// monitor releases leases only after confirming task exit.
+@@ -154 +155,4 @@
+-		networksJSON := spec.Annotations[labels.Networks]
++		networksJSON, err := state.ReadSlots(spec.Annotations[labels.StateDir], spec.Annotations[labels.Networks])
++		if err != nil {
++			return err
++		}
+@@ -177 +181,4 @@
+-			for _, netstr := range networks {
++			for index, netstr := range networks {
++				if netstr == "" {
++					continue
++				}
+@@ -181 +188,5 @@
+-				cniOpts = append(cniOpts, cni.WithConfListBytes(netw.Bytes))
++				endpoint, err := netutil.Endpoint(netw.Bytes, index, "")
++				if err != nil {
++					return err
++				}
++				cniOpts = append(cniOpts, endpoint)
+@@ -196 +207,10 @@
+-			return nil
++			// DEL with no namespace releases IPAM but can leave rules
++			// until containerd deletes the exited task on the next start.
++			if err := ocihook.CleanupStoppedRules(fullID); err != nil {
++				return err
++			}
++			if dir := spec.Annotations[labels.StateDir]; dir != "" && namespace == "nucleus" && !rootlessutil.IsRootlessChild() {
++				// Missing proof is safe. postStop will repeat DEL.
++				_ = state.RecordRelease(dir, fullID, networksJSON)
++			}
++			return nil
+--- a/pkg/ocihook/ocihook_linux.go
++++ b/pkg/ocihook/ocihook_linux.go
+@@ -22,0 +23,2 @@
++
++	"github.com/mattn/go-shellwords"
+@@ -69 +71 @@
+-			if strings.Contains(rule, containerID) {
++			if strings.HasPrefix(rule, "-A ") && strings.Contains(rule, containerID) {
+@@ -71 +73,7 @@
+-				deleteCmd := exec.Command("sh", "-c", "--", fmt.Sprintf(`iptables -t %s -D %s`, table, rule[3:]))
++				// The hook has no shell. Parse iptables -S quoting without
++				// expanding environment variables or executing substitutions.
++				args, err := (&shellwords.Parser{}).Parse(rule[3:])
++				if err != nil {
++					return err
++				}
++				deleteCmd := exec.Command("iptables", append([]string{"-w", "-t", table, "-D"}, args...)...)
+--- a/pkg/dnsutil/hostsstore/hostsstore.go
++++ b/pkg/dnsutil/hostsstore/hostsstore.go
+@@ -82,0 +83 @@
++	Aliases    map[string][]string
+@@ -160,0 +162,7 @@
++		hosts, err := x.safeStore.Location(id, hostsFile)
++		if err != nil {
++			return err
++		}
++		if err := stopDNS(id, hosts); err != nil {
++			return err
++		}
+@@ -354,0 +363,3 @@
++		if err := publishZone(loc, myMeta, metasByEntry); err != nil {
++			return err
++		}
+--- a/pkg/dnsutil/hostsstore/updater.go
++++ b/pkg/dnsutil/hostsstore/updater.go
+@@ -19,0 +20,2 @@
++	"slices"
++
+@@ -54,0 +57,6 @@
++	// Only aliases on the interface providing this address are visible.
++	for _, alias := range meta.Aliases[thatNetwork] {
++		if !slices.Contains(line, alias) {
++			line = append(line, alias)
++		}
++	}
+--- a/pkg/cmd/container/stop.go
++++ b/pkg/cmd/container/stop.go
+@@ -41,3 +40,0 @@
+-			if err := cleanupNetwork(ctx, found.Container, opt.GOptions); err != nil {
+-				return fmt.Errorf("unable to cleanup network for container: %s", found.Req)
+-			}
+@@ -52,0 +50,3 @@
++			}
++			if err := ReleaseExited(ctx, client, opt.GOptions, found.Container.ID()); err != nil {
++				return fmt.Errorf("unable to clean up network for container %s: %w", found.Req, err)
+--- a/pkg/containerutil/container_network_manager_linux.go
++++ b/pkg/containerutil/container_network_manager_linux.go
+@@ -22,0 +23 @@
++	"os"
+@@ -100,0 +102,10 @@
++	// Store upstream configuration outside the workload's writable mount.
++	if m.globalOptions.Namespace == "nucleus" {
++		original, err := os.ReadFile(resolvConfPath)
++		if err != nil {
++			return nil, nil, err
++		}
++		if err := os.WriteFile(filepath.Join(stateDir, "nucleus-upstream"), original, 0600); err != nil {
++			return nil, nil, err
++		}
++	}

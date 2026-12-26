@@ -1,0 +1,75 @@
+--- a/pkg/ip/ipmasq_iptables_linux.go
++++ b/pkg/ip/ipmasq_iptables_linux.go
+@@ -33,0 +34,11 @@
++	if len(ipns) == 1 && ipns[0].IP.To4() != nil {
++		ip := ipns[0]
++		rules := [][]string{
++			{"-d", ip.String(), "-j", "ACCEPT", "-m", "comment", "--comment", comment},
++			{"!", "-d", "224.0.0.0/4", "-j", "MASQUERADE", "-m", "comment", "--comment", comment},
++		}
++		entry := []string{"-s", ip.IP.String(), "-j", chain, "-m", "comment", "--comment", comment}
++		if utils.InstallNAT(containerID, chain, "POSTROUTING", rules, [][]string{entry}) {
++			return nil
++		}
++	}
+--- a/plugins/meta/portmap/portmap_iptables.go
++++ b/plugins/meta/portmap/portmap_iptables.go
+@@ -59,0 +60,23 @@
++	if !isV6 && *config.SNAT && config.ConditionsV4 == nil && config.ExternalSetMarkChain == nil &&
++		len(config.RuntimeConfig.PortMaps) == 1 {
++		// Reuse the plugin's rule generators for both the shared checks
++		// and private chain. Cold or incomplete hosts need normal setup.
++		var checks []utils.RuleCheck
++		for _, c := range []chain{genSetMarkChain(*config.MarkMasqBit),
++			genMarkMasqChain(*config.MarkMasqBit), genToplevelDnatChain()} {
++			for _, rule := range c.rules {
++				checks = append(checks, utils.RuleCheck{Chain: c.name, Args: rule})
++			}
++			for _, parent := range c.entryChains {
++				for _, rule := range c.entryRules {
++					checks = append(checks, utils.RuleCheck{Chain: parent, Args: append(rule, "-j", c.name)})
++				}
++			}
++		}
++		dnat := genDnatChain(config.Name, config.ContainerID)
++		fillDnatRules(&dnat, config, containerNet)
++		if len(dnat.entryRules) == 1 && utils.InstallNAT(config.ContainerID, dnat.name,
++			TopLevelDNATChainName, dnat.rules, [][]string{append(dnat.entryRules[0], "-j", dnat.name)}, checks...) {
++			return nil
++		}
++	}
+@@ -102,0 +126,8 @@
++	if !isV6 && config.ConditionsV4 == nil && config.ExternalSetMarkChain == nil &&
++		len(config.RuntimeConfig.PortMaps) == 1 && len(dnatChain.entryRules) == 1 {
++		entry := append(dnatChain.entryRules[0], "-j", dnatChain.name)
++		if utils.InstallNAT(config.ContainerID, dnatChain.name, TopLevelDNATChainName,
++			dnatChain.rules, [][]string{entry}) {
++			return nil
++		}
++	}
+--- a/plugins/meta/firewall/firewall.go
++++ b/plugins/meta/firewall/firewall.go
+@@ -28,0 +29,1 @@
++	"github.com/containernetworking/plugins/pkg/utils"
+@@ -152,0 +154,21 @@
++	// Preserve backend selection, custom admin chains and isolation
++	// policies. Check every shared rule before adding the two IP rules.
++	if _, ok := backend.(*iptablesBackend); ok && conf.IngressPolicy == IngressPolicySameBridge &&
++		conf.IptablesAdminChainName == "" && len(result.IPs) == 1 && result.IPs[0] != nil &&
++		len(result.Interfaces) > 0 && result.Interfaces[0] != nil && result.Interfaces[0].Name != "" {
++		bridge := result.Interfaces[0].Name
++		const stage1, stage2 = "CNI-ISOLATION-STAGE-1", "CNI-ISOLATION-STAGE-2"
++		checks := []utils.RuleCheck{
++			{Chain: "FORWARD", Args: generateFilterRule("CNI-FORWARD")},
++			{Chain: "CNI-FORWARD", Args: generateAdminRule("CNI-ADMIN")},
++			{Chain: "FORWARD", Args: withDefaultComment([]string{"-j", stage1})},
++			{Chain: stage1, Args: withPolicyComment(conf.IngressPolicy)(isolationStage1BridgeRule(bridge, stage2))},
++			{Chain: stage1, Args: withDefaultComment([]string{"-j", "RETURN"})},
++			{Chain: stage2, Args: withDefaultComment(isolationStage2BridgeRule(bridge))},
++			{Chain: stage2, Args: withDefaultComment([]string{"-j", "RETURN"})},
++		}
++		addr := result.IPs[0].Address
++		if utils.InstallForward(args.ContainerID, addr.IP, getPrivChainRules(ipString(addr)), checks) {
++			return types.PrintResult(result, conf.CNIVersion)
++		}
++	}

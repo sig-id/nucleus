@@ -1,0 +1,333 @@
+{
+  "driver": "l13dyi9applgl5y017zbvzqplanw8lfm-nixos-test-driver-nucleus-engine-benchmark",
+  "cpu": "Intel(R) Core(TM) Ultra 7 265K",
+  "affinity": [
+    1,
+    3,
+    4,
+    6,
+    7
+  ],
+  "guest": "candidate",
+  "packages": {
+    "previous": "/nix/store/mwncjk7yhvm3k70ajigd397w6iviq6z6-nucleusd-0.1.0/bin/.nucleusd-wrapped",
+    "nucleus": "/nix/store/h8434x94jbmx5dx9lykha3ixqad89m57-nucleusd-0.1.0/bin/.nucleusd-wrapped"
+  },
+  "order": "Previous first in even pairs and lifecycle first in odd pairs, starting with pair -2.",
+  "warmups": [
+    {
+      "previous": {
+        "daemon_ms": 449.523735,
+        "run_detached_ms": 321.072181,
+        "exec_ms": 94.439097
+      },
+      "nucleus": {
+        "daemon_ms": 150.847948,
+        "run_detached_ms": 256.428804,
+        "exec_ms": 132.049884
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 168.087116,
+        "run_detached_ms": 227.511326,
+        "exec_ms": 72.168472
+      },
+      "nucleus": {
+        "daemon_ms": 190.487982,
+        "run_detached_ms": 148.022837,
+        "exec_ms": 89.439945
+      }
+    }
+  ],
+  "rounds": [
+    {
+      "previous": {
+        "daemon_ms": 198.492689,
+        "run_detached_ms": 257.952919,
+        "exec_ms": 88.242081
+      },
+      "nucleus": {
+        "daemon_ms": 165.7756,
+        "run_detached_ms": 147.417733,
+        "exec_ms": 71.458025
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 267.080656,
+        "run_detached_ms": 220.642386,
+        "exec_ms": 128.027287
+      },
+      "nucleus": {
+        "daemon_ms": 235.443934,
+        "run_detached_ms": 326.778544,
+        "exec_ms": 126.568717
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 129.660292,
+        "run_detached_ms": 224.68312,
+        "exec_ms": 84.483391
+      },
+      "nucleus": {
+        "daemon_ms": 213.825103,
+        "run_detached_ms": 161.720611,
+        "exec_ms": 76.082085
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 215.688332,
+        "run_detached_ms": 206.436682,
+        "exec_ms": 79.647844
+      },
+      "nucleus": {
+        "daemon_ms": 143.739668,
+        "run_detached_ms": 166.687317,
+        "exec_ms": 89.856338
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 178.725404,
+        "run_detached_ms": 275.615589,
+        "exec_ms": 114.289734
+      },
+      "nucleus": {
+        "daemon_ms": 257.874832,
+        "run_detached_ms": 113.89883,
+        "exec_ms": 64.943591
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 239.507117,
+        "run_detached_ms": 182.384263,
+        "exec_ms": 76.022533
+      },
+      "nucleus": {
+        "daemon_ms": 193.975141,
+        "run_detached_ms": 204.503463,
+        "exec_ms": 75.950438
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 191.878365,
+        "run_detached_ms": 311.853867,
+        "exec_ms": 68.692461
+      },
+      "nucleus": {
+        "daemon_ms": 246.016929,
+        "run_detached_ms": 186.619527,
+        "exec_ms": 91.607637
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 230.383436,
+        "run_detached_ms": 207.957652,
+        "exec_ms": 76.738901
+      },
+      "nucleus": {
+        "daemon_ms": 234.96287,
+        "run_detached_ms": 142.109563,
+        "exec_ms": 100.977347
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 210.816467,
+        "run_detached_ms": 256.672927,
+        "exec_ms": 88.896736
+      },
+      "nucleus": {
+        "daemon_ms": 237.910846,
+        "run_detached_ms": 105.740148,
+        "exec_ms": 73.300156
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 383.602392,
+        "run_detached_ms": 645.871678,
+        "exec_ms": 135.610738
+      },
+      "nucleus": {
+        "daemon_ms": 157.779271,
+        "run_detached_ms": 192.160738,
+        "exec_ms": 55.305868
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 195.74801,
+        "run_detached_ms": 331.042563,
+        "exec_ms": 75.807742
+      },
+      "nucleus": {
+        "daemon_ms": 260.31884,
+        "run_detached_ms": 254.63363,
+        "exec_ms": 190.411158
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 464.622384,
+        "run_detached_ms": 419.762813,
+        "exec_ms": 150.861306
+      },
+      "nucleus": {
+        "daemon_ms": 397.807685,
+        "run_detached_ms": 252.784822,
+        "exec_ms": 151.362043
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 203.341567,
+        "run_detached_ms": 252.032458,
+        "exec_ms": 98.518778
+      },
+      "nucleus": {
+        "daemon_ms": 236.944314,
+        "run_detached_ms": 273.707981,
+        "exec_ms": 97.812645
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 208.194889,
+        "run_detached_ms": 435.937667,
+        "exec_ms": 160.573758
+      },
+      "nucleus": {
+        "daemon_ms": 175.446556,
+        "run_detached_ms": 327.41218,
+        "exec_ms": 111.249716
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 231.767817,
+        "run_detached_ms": 336.508295,
+        "exec_ms": 148.318108
+      },
+      "nucleus": {
+        "daemon_ms": 462.465197,
+        "run_detached_ms": 368.828268,
+        "exec_ms": 112.517749
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 255.61477,
+        "run_detached_ms": 326.664067,
+        "exec_ms": 105.335312
+      },
+      "nucleus": {
+        "daemon_ms": 252.666959,
+        "run_detached_ms": 172.463736,
+        "exec_ms": 67.069363
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 355.817921,
+        "run_detached_ms": 292.316213,
+        "exec_ms": 67.866152
+      },
+      "nucleus": {
+        "daemon_ms": 227.040041,
+        "run_detached_ms": 231.048866,
+        "exec_ms": 126.928425
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 500.770432,
+        "run_detached_ms": 239.881315,
+        "exec_ms": 93.172163
+      },
+      "nucleus": {
+        "daemon_ms": 370.636008,
+        "run_detached_ms": 343.416746,
+        "exec_ms": 97.788382
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 291.409369,
+        "run_detached_ms": 174.675894,
+        "exec_ms": 63.117312
+      },
+      "nucleus": {
+        "daemon_ms": 199.966279,
+        "run_detached_ms": 189.527838,
+        "exec_ms": 89.672983
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 272.097525,
+        "run_detached_ms": 214.801168,
+        "exec_ms": 101.73007
+      },
+      "nucleus": {
+        "daemon_ms": 195.369025,
+        "run_detached_ms": 142.778446,
+        "exec_ms": 62.350556
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 401.921266,
+        "run_detached_ms": 323.748053,
+        "exec_ms": 87.264466
+      },
+      "nucleus": {
+        "daemon_ms": 178.703672,
+        "run_detached_ms": 337.208789,
+        "exec_ms": 105.526354
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 262.404268,
+        "run_detached_ms": 248.045028,
+        "exec_ms": 96.669056
+      },
+      "nucleus": {
+        "daemon_ms": 278.557429,
+        "run_detached_ms": 272.815863,
+        "exec_ms": 151.046023
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 219.274034,
+        "run_detached_ms": 449.807204,
+        "exec_ms": 121.121422
+      },
+      "nucleus": {
+        "daemon_ms": 271.151413,
+        "run_detached_ms": 332.345742,
+        "exec_ms": 82.041906
+      }
+    },
+    {
+      "previous": {
+        "daemon_ms": 377.545308,
+        "run_detached_ms": 184.870969,
+        "exec_ms": 69.138905
+      },
+      "nucleus": {
+        "daemon_ms": 313.720801,
+        "run_detached_ms": 207.413802,
+        "exec_ms": 143.802105
+      }
+    }
+  ]
+}

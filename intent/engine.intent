@@ -1,0 +1,33 @@
+system NucleusEngine {
+    description "Docker Engine operations for one Linux container identity"
+    components [Engine]
+
+    component Engine {
+        implements "engine/*"
+        depends_only []
+
+        behavior Lifecycle {
+            states {
+                absent { initial: true }
+                created
+                running
+                exited
+                removed { terminal: true }
+            }
+            transitions {
+                absent -> created on create
+                created -> running on start
+                running -> exited on exit
+                exited -> running on start
+                created -> removed on remove
+                exited -> removed on remove
+            }
+            property no_live_removal {
+                always(running => next(running | exited))
+            }
+            property no_resurrection {
+                always(removed => next(removed))
+            }
+        }
+    }
+}

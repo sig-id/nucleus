@@ -5,26 +5,7 @@
 let
   inherit (import ./oci-common.nix { inherit pkgs nucleus; }) image common;
 
-  compose = pkgs.writeText "compose.yaml" ''
-    services:
-      web:
-        image: test
-        command: sh -c 'mkdir -p /w; echo composed > /w/index.html; exec httpd -f -p 80 -h /w'
-        ports: ["8081:80"]
-        volumes: ["data:/data"]
-        healthcheck:
-          test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
-          interval: 1s
-          retries: 20
-      client:
-        image: test
-        command: sh -c 'wget -qO /data/seen http://web/ && sleep 600'
-        depends_on: { web: { condition: service_healthy } }
-        volumes: ["data:/data"]
-        read_only: true
-        mem_limit: 64m
-    volumes: { data: {} }
-  '';
+  compose = ./engine-compose.yaml;
 
   # Answers mkdir with success without doing it.
   agent = pkgs.writeScript "agent" ''

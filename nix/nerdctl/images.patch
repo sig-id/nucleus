@@ -1,0 +1,81 @@
+--- a/cmd/nerdctl/container/container_diff.go
++++ b/cmd/nerdctl/container/container_diff.go
+@@ -20,0 +21 @@
++	"encoding/json"
+@@ -55,0 +57,2 @@
++	cmd.Flags().Bool("nucleus-json", false, "Engine change records")
++	_ = cmd.Flags().MarkHidden("nucleus-json")
+@@ -93,0 +97,19 @@
++			if structured, _ := cmd.Flags().GetBool("nucleus-json"); structured {
++				// Filenames can contain newlines. Never parse the CLI presentation.
++				type record struct {
++					Path string
++					Kind int
++				}
++				out := make([]record, 0, len(changes))
++				for _, c := range changes {
++					switch c.Kind {
++					case fs.ChangeKindModify:
++						out = append(out, record{c.Path, 0})
++					case fs.ChangeKindAdd:
++						out = append(out, record{c.Path, 1})
++					case fs.ChangeKindDelete:
++						out = append(out, record{c.Path, 2})
++					}
++				}
++				return json.NewEncoder(options.Stdout).Encode(out)
++			}
+--- a/pkg/cmd/image/import.go
++++ b/pkg/cmd/image/import.go
+@@ -103,0 +104,10 @@
++	// The Engine import route always carries a root filesystem. An
++	// application file named manifest.json must remain an ordinary file.
++	if options.GOptions.Namespace == "nucleus" {
++		converted, err := convertRootfsToOCIArchive(ctx, client, r, options, prefix)
++		return converted, func() {
++			if converted != nil {
++				converted.Close()
++			}
++		}, err
++	}
+@@ -270,0 +281,9 @@
++	if path := os.Getenv("NUCLEUS_IMAGE_CONFIG"); path != "" {
++		content, err := os.ReadFile(path)
++		if err != nil {
++			return nil, "", err
++		}
++		if err := json.Unmarshal(content, &imgConfig.Config); err != nil {
++			return nil, "", err
++		}
++	}
+--- a/pkg/imgutil/commit/commit.go
++++ b/pkg/imgutil/commit/commit.go
+@@ -24,0 +25 @@
++	"os"
+@@ -259 +260,9 @@
+-	// TODO(fuweid): support updating the USER/ENV/... fields?
++	if path := os.Getenv("NUCLEUS_IMAGE_CONFIG"); path != "" {
++		content, err := os.ReadFile(path)
++		if err != nil {
++			return ocispec.Image{}, err
++		}
++		if err := json.Unmarshal(content, &baseConfig.Config); err != nil {
++			return ocispec.Image{}, err
++		}
++	}
+--- a/pkg/cmd/system/df.go
++++ b/pkg/cmd/system/df.go
+@@ -21,0 +22 @@
++	"encoding/json"
+@@ -49,0 +51,4 @@
++	}
++	// Keep byte counts and timestamps intact for the Engine API.
++	if options.Format == "nucleus-json" {
++		return json.NewEncoder(options.Stdout).Encode(du)
+--- a/cmd/nerdctl/image/image_history.go
++++ b/cmd/nerdctl/image/image_history.go
+@@ -138,0 +139,4 @@
++				if h.Created == nil {
++					epoch := time.Unix(0, 0)
++					h.Created = &epoch
++				}

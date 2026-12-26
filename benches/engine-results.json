@@ -1,0 +1,437 @@
+{
+  "driver": "hhsga1j02m98adhmls612crd23gvnakr-nixos-test-driver-nucleus-engine-benchmark",
+  "cpu": "Intel(R) Core(TM) Ultra 7 265K",
+  "affinity": [
+    1,
+    3,
+    4,
+    6,
+    7
+  ],
+  "guests": {
+    "docker": {
+      "kernel": "6.18.66",
+      "cpus": 2,
+      "client": "Docker version 29.10.1, build v29.10.1",
+      "compose": "Docker Compose version 5.8.0",
+      "server": "29.10.1",
+      "runtime": "runc",
+      "image": "sha256:ff90c1636b5810492f3f6e26961059420cb89169766b81f006dcfb51f9f6fbaf",
+      "layers": [
+        "sha256:4b9a4db66aeec417442ea3cab7e203be5f8037259d25d36f0d1286e0f40ec17f"
+      ]
+    },
+    "nucleus": {
+      "kernel": "6.18.66",
+      "cpus": 2,
+      "client": "Docker version 29.10.1, build v29.10.1",
+      "compose": "Docker Compose version 5.8.0",
+      "server": "0.1.0",
+      "runtime": "nucleus",
+      "image": "sha256:6302a764387cc4b190ae1dba621db7e9d6664b3f4e5b8d80cc3b60737a487390",
+      "layers": [
+        "sha256:4b9a4db66aeec417442ea3cab7e203be5f8037259d25d36f0d1286e0f40ec17f"
+      ]
+    }
+  },
+  "warmups": [
+    {
+      "docker": {
+        "daemon_ms": 1070.761787,
+        "run_detached_ms": 259.672093,
+        "exec_ms": 87.556885,
+        "sha256_ms": 320.764126,
+        "syscalls_ms": 73.216434,
+        "run_rm_ms": 101.550895,
+        "compose_ready_ms": 1271.28244,
+        "http_rps": 1557.2890189508992
+      },
+      "nucleus": {
+        "daemon_ms": 236.355831,
+        "run_detached_ms": 324.553249,
+        "exec_ms": 126.156579,
+        "sha256_ms": 321.055845,
+        "syscalls_ms": 77.85977,
+        "run_rm_ms": 328.975901,
+        "compose_ready_ms": 2005.272393,
+        "http_rps": 4079.4277639816064
+      }
+    },
+    {
+      "nucleus": {
+        "daemon_ms": 204.159303,
+        "run_detached_ms": 209.244249,
+        "exec_ms": 110.384683,
+        "sha256_ms": 321.565396,
+        "syscalls_ms": 78.464793,
+        "run_rm_ms": 310.236071,
+        "compose_ready_ms": 1763.04602,
+        "http_rps": 1295.0992296827487
+      },
+      "docker": {
+        "daemon_ms": 867.374088,
+        "run_detached_ms": 301.701058,
+        "exec_ms": 54.712672,
+        "sha256_ms": 325.594121,
+        "syscalls_ms": 76.214628,
+        "run_rm_ms": 123.05122,
+        "compose_ready_ms": 849.20893,
+        "http_rps": 2062.1883556513553
+      }
+    }
+  ],
+  "rounds": [
+    {
+      "docker": {
+        "daemon_ms": 1076.927931,
+        "run_detached_ms": 290.429599,
+        "exec_ms": 131.194194,
+        "sha256_ms": 346.820944,
+        "syscalls_ms": 72.664001,
+        "run_rm_ms": 147.450017,
+        "compose_ready_ms": 904.370872,
+        "http_rps": 3677.2891005138804
+      },
+      "nucleus": {
+        "daemon_ms": 284.321838,
+        "run_detached_ms": 242.168721,
+        "exec_ms": 110.35529,
+        "sha256_ms": 328.480026,
+        "syscalls_ms": 75.018059,
+        "run_rm_ms": 493.099328,
+        "compose_ready_ms": 1954.603337,
+        "http_rps": 4050.8742819673425
+      }
+    },
+    {
+      "nucleus": {
+        "daemon_ms": 190.297006,
+        "run_detached_ms": 257.847697,
+        "exec_ms": 108.907312,
+        "sha256_ms": 328.578657,
+        "syscalls_ms": 73.982895,
+        "run_rm_ms": 309.58998,
+        "compose_ready_ms": 1738.683683,
+        "http_rps": 1207.7040066590866
+      },
+      "docker": {
+        "daemon_ms": 734.213767,
+        "run_detached_ms": 293.069128,
+        "exec_ms": 82.639663,
+        "sha256_ms": 328.736055,
+        "syscalls_ms": 74.100101,
+        "run_rm_ms": 168.570311,
+        "compose_ready_ms": 896.969397,
+        "http_rps": 1836.770604617127
+      }
+    },
+    {
+      "docker": {
+        "daemon_ms": 670.884405,
+        "run_detached_ms": 155.038142,
+        "exec_ms": 56.717778,
+        "sha256_ms": 319.721118,
+        "syscalls_ms": 73.348752,
+        "run_rm_ms": 168.051136,
+        "compose_ready_ms": 899.617952,
+        "http_rps": 1160.206050893003
+      },
+      "nucleus": {
+        "daemon_ms": 127.095104,
+        "run_detached_ms": 295.620942,
+        "exec_ms": 207.022596,
+        "sha256_ms": 320.049867,
+        "syscalls_ms": 74.866853,
+        "run_rm_ms": 317.430514,
+        "compose_ready_ms": 2260.116618,
+        "http_rps": 889.9060026699078
+      }
+    },
+    {
+      "nucleus": {
+        "daemon_ms": 202.026849,
+        "run_detached_ms": 386.710066,
+        "exec_ms": 94.980742,
+        "sha256_ms": 447.123675,
+        "syscalls_ms": 95.501917,
+        "run_rm_ms": 884.872776,
+        "compose_ready_ms": 1777.474684,
+        "http_rps": 2439.605353499263
+      },
+      "docker": {
+        "daemon_ms": 879.697388,
+        "run_detached_ms": 296.845658,
+        "exec_ms": 164.976854,
+        "sha256_ms": 388.574029,
+        "syscalls_ms": 74.134535,
+        "run_rm_ms": 87.913003,
+        "compose_ready_ms": 917.402046,
+        "http_rps": 2015.38682001109
+      }
+    },
+    {
+      "docker": {
+        "daemon_ms": 858.053279,
+        "run_detached_ms": 280.605879,
+        "exec_ms": 85.082556,
+        "sha256_ms": 322.07665,
+        "syscalls_ms": 73.49404,
+        "run_rm_ms": 101.096509,
+        "compose_ready_ms": 938.868155,
+        "http_rps": 269.79057800454126
+      },
+      "nucleus": {
+        "daemon_ms": 576.445734,
+        "run_detached_ms": 608.10501,
+        "exec_ms": 155.61888,
+        "sha256_ms": 620.481054,
+        "syscalls_ms": 118.749868,
+        "run_rm_ms": 555.836186,
+        "compose_ready_ms": 1901.957071,
+        "http_rps": 1416.3416823465134
+      }
+    },
+    {
+      "nucleus": {
+        "daemon_ms": 218.108797,
+        "run_detached_ms": 467.867537,
+        "exec_ms": 119.403882,
+        "sha256_ms": 324.987109,
+        "syscalls_ms": 74.88383,
+        "run_rm_ms": 530.856117,
+        "compose_ready_ms": 2339.328216,
+        "http_rps": 3672.5131852404634
+      },
+      "docker": {
+        "daemon_ms": 716.833585,
+        "run_detached_ms": 211.349945,
+        "exec_ms": 86.100819,
+        "sha256_ms": 319.804038,
+        "syscalls_ms": 74.285081,
+        "run_rm_ms": 158.222061,
+        "compose_ready_ms": 1015.115058,
+        "http_rps": 912.5675036829095
+      }
+    },
+    {
+      "docker": {
+        "daemon_ms": 820.532126,
+        "run_detached_ms": 298.628152,
+        "exec_ms": 61.345849,
+        "sha256_ms": 486.151082,
+        "syscalls_ms": 79.130518,
+        "run_rm_ms": 215.826533,
+        "compose_ready_ms": 1300.962873,
+        "http_rps": 1331.4512411992625
+      },
+      "nucleus": {
+        "daemon_ms": 222.227013,
+        "run_detached_ms": 246.12766,
+        "exec_ms": 111.563876,
+        "sha256_ms": 378.346715,
+        "syscalls_ms": 92.728454,
+        "run_rm_ms": 369.06603,
+        "compose_ready_ms": 1704.410873,
+        "http_rps": 1220.1192292376684
+      }
+    },
+    {
+      "nucleus": {
+        "daemon_ms": 252.372884,
+        "run_detached_ms": 225.318114,
+        "exec_ms": 106.548564,
+        "sha256_ms": 326.551558,
+        "syscalls_ms": 94.899466,
+        "run_rm_ms": 661.023645,
+        "compose_ready_ms": 2429.730116,
+        "http_rps": 2233.4778753356777
+      },
+      "docker": {
+        "daemon_ms": 774.155114,
+        "run_detached_ms": 175.357419,
+        "exec_ms": 80.914733,
+        "sha256_ms": 336.095126,
+        "syscalls_ms": 81.445551,
+        "run_rm_ms": 266.401929,
+        "compose_ready_ms": 1582.497765,
+        "http_rps": 542.1108040438908
+      }
+    },
+    {
+      "docker": {
+        "daemon_ms": 665.288304,
+        "run_detached_ms": 148.116171,
+        "exec_ms": 57.962424,
+        "sha256_ms": 322.604003,
+        "syscalls_ms": 73.856965,
+        "run_rm_ms": 129.078912,
+        "compose_ready_ms": 867.611596,
+        "http_rps": 2930.5532151831962
+      },
+      "nucleus": {
+        "daemon_ms": 227.636872,
+        "run_detached_ms": 290.504214,
+        "exec_ms": 455.256881,
+        "sha256_ms": 326.141617,
+        "syscalls_ms": 78.122972,
+        "run_rm_ms": 427.47551,
+        "compose_ready_ms": 1840.050144,
+        "http_rps": 2389.118292469761
+      }
+    },
+    {
+      "nucleus": {
+        "daemon_ms": 209.72953,
+        "run_detached_ms": 518.414735,
+        "exec_ms": 239.36247,
+        "sha256_ms": 354.855621,
+        "syscalls_ms": 74.989811,
+        "run_rm_ms": 700.409715,
+        "compose_ready_ms": 3327.206397,
+        "http_rps": 1539.6063739703882
+      },
+      "docker": {
+        "daemon_ms": 934.563137,
+        "run_detached_ms": 127.271827,
+        "exec_ms": 56.916218,
+        "sha256_ms": 319.606514,
+        "syscalls_ms": 73.979691,
+        "run_rm_ms": 195.504523,
+        "compose_ready_ms": 1114.646633,
+        "http_rps": 3692.3763591468146
+      }
+    },
+    {
+      "docker": {
+        "daemon_ms": 1220.100313,
+        "run_detached_ms": 246.528634,
+        "exec_ms": 92.666976,
+        "sha256_ms": 320.213068,
+        "syscalls_ms": 72.563383,
+        "run_rm_ms": 88.192817,
+        "compose_ready_ms": 1068.333379,
+        "http_rps": 1346.3034049278635
+      },
+      "nucleus": {
+        "daemon_ms": 450.03187,
+        "run_detached_ms": 247.128944,
+        "exec_ms": 312.158196,
+        "sha256_ms": 359.966337,
+        "syscalls_ms": 85.885443,
+        "run_rm_ms": 427.750207,
+        "compose_ready_ms": 2236.843697,
+        "http_rps": 2975.3463397358755
+      }
+    },
+    {
+      "nucleus": {
+        "daemon_ms": 343.687069,
+        "run_detached_ms": 343.537647,
+        "exec_ms": 206.264602,
+        "sha256_ms": 320.559073,
+        "syscalls_ms": 77.200475,
+        "run_rm_ms": 449.169534,
+        "compose_ready_ms": 2183.238286,
+        "http_rps": 1500.7050987871396
+      },
+      "docker": {
+        "daemon_ms": 1471.758197,
+        "run_detached_ms": 178.222613,
+        "exec_ms": 94.280939,
+        "sha256_ms": 386.710955,
+        "syscalls_ms": 82.052739,
+        "run_rm_ms": 228.865782,
+        "compose_ready_ms": 1902.067498,
+        "http_rps": 1571.0189319825784
+      }
+    },
+    {
+      "docker": {
+        "daemon_ms": 3087.352717,
+        "run_detached_ms": 210.390067,
+        "exec_ms": 48.642218,
+        "sha256_ms": 322.538687,
+        "syscalls_ms": 74.32446,
+        "run_rm_ms": 114.729843,
+        "compose_ready_ms": 897.997666,
+        "http_rps": 1800.932043564234
+      },
+      "nucleus": {
+        "daemon_ms": 202.874164,
+        "run_detached_ms": 189.196332,
+        "exec_ms": 139.893789,
+        "sha256_ms": 324.338291,
+        "syscalls_ms": 73.41205,
+        "run_rm_ms": 818.144226,
+        "compose_ready_ms": 3443.294975,
+        "http_rps": 1643.4950212317917
+      }
+    },
+    {
+      "nucleus": {
+        "daemon_ms": 429.231278,
+        "run_detached_ms": 201.770061,
+        "exec_ms": 102.205909,
+        "sha256_ms": 320.490337,
+        "syscalls_ms": 73.889246,
+        "run_rm_ms": 356.639609,
+        "compose_ready_ms": 1863.185703,
+        "http_rps": 1519.0078464552844
+      },
+      "docker": {
+        "daemon_ms": 970.399093,
+        "run_detached_ms": 233.156996,
+        "exec_ms": 88.632898,
+        "sha256_ms": 332.704764,
+        "syscalls_ms": 74.793438,
+        "run_rm_ms": 346.314139,
+        "compose_ready_ms": 1448.641666,
+        "http_rps": 246.24241179589012
+      }
+    },
+    {
+      "docker": {
+        "daemon_ms": 1354.674654,
+        "run_detached_ms": 223.655926,
+        "exec_ms": 87.209357,
+        "sha256_ms": 420.289512,
+        "syscalls_ms": 90.604109,
+        "run_rm_ms": 429.374196,
+        "compose_ready_ms": 1341.074746,
+        "http_rps": 2292.066794677069
+      },
+      "nucleus": {
+        "daemon_ms": 255.390562,
+        "run_detached_ms": 533.973282,
+        "exec_ms": 207.937566,
+        "sha256_ms": 493.625657,
+        "syscalls_ms": 76.056801,
+        "run_rm_ms": 336.75595,
+        "compose_ready_ms": 1716.051596,
+        "http_rps": 4702.5786715547565
+      }
+    },
+    {
+      "nucleus": {
+        "daemon_ms": 339.354899,
+        "run_detached_ms": 296.493887,
+        "exec_ms": 118.711227,
+        "sha256_ms": 320.494549,
+        "syscalls_ms": 73.872146,
+        "run_rm_ms": 303.480829,
+        "compose_ready_ms": 1773.983297,
+        "http_rps": 3828.8394414979116
+      },
+      "docker": {
+        "daemon_ms": 1647.058483,
+        "run_detached_ms": 149.109649,
+        "exec_ms": 93.730607,
+        "sha256_ms": 326.542849,
+        "syscalls_ms": 78.892054,
+        "run_rm_ms": 124.149718,
+        "compose_ready_ms": 960.067114,
+        "http_rps": 1662.5636443217743
+      }
+    }
+  ]
+}

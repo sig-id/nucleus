@@ -1,0 +1,28 @@
+--- a/pkg/healthcheck/healthcheck_manager_linux.go
++++ b/pkg/healthcheck/healthcheck_manager_linux.go
+@@ -52,0 +53,5 @@
++	if rootlessutil.IsRootlessChild() {
++		// The user manager runs outside the namespace. nerdctl re-enters
++		// the correct backend using this private RootlessKit state path.
++		cmdOpts = append(cmdOpts, "--user", "--setenv=ROOTLESSKIT_STATE_DIR="+os.Getenv("ROOTLESSKIT_STATE_DIR"))
++	}
+@@ -119,0 +125,4 @@
++	if rootlessutil.IsRootlessChild() {
++		// systemctl authenticates with the mapped UID on the user bus.
++		return exec.CommandContext(ctx, "systemctl", "--user", "restart", containerID+".service").Run()
++	}
+@@ -147,0 +157,5 @@
++	if rootlessutil.IsRootlessChild() {
++		// The health service can itself call this path. Stop only the timer.
++		_ = exec.CommandContext(ctx, "systemctl", "--user", "stop", containerID+".timer").Run()
++		return
++	}
+@@ -206,0 +221,5 @@
++
++	if rootlessutil.IsRootlessChild() {
++		_ = exec.CommandContext(timeoutCtx, "systemctl", "--user", "stop", timer, service).Run()
++		return nil
++	}
+@@ -285 +304 @@
+-	if !defaults.IsSystemdAvailable() || cfg.DisableHCSystemd || rootlessutil.IsRootless() {
++	if !defaults.IsSystemdAvailable() || cfg.DisableHCSystemd {

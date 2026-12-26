@@ -30,6 +30,15 @@ jobs:
           RUSTC_WRAPPER: ""
         run: cargo clippy --locked --all-targets -- -D warnings
 
+      - name: Check optional Docker Engine service
+        working-directory: engine
+        env:
+          RUSTC_WRAPPER: ""
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
       - name: Check aarch64 cross-compilation
         env:
           RUSTC_WRAPPER: ""
@@ -145,12 +154,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [oci-engines, oci-features]
+        check: [oci-engines, oci-features, engine, engine-rootless, engine-reference, engine-models, engine-socket]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
-      - name: Run rootful Docker and Podman on Nucleus in a VM
+      - name: Run container compatibility and model checks
         run: nix build --print-build-logs .#checks.x86_64-linux.${{ matrix.check }}

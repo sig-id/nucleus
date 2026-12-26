@@ -1,0 +1,23 @@
+--- a/pkg/cmd/container/exec.go
++++ b/pkg/cmd/container/exec.go
+@@ -34,0 +35 @@
++	"github.com/containerd/nerdctl/v2/pkg/errutil"
+@@ -158 +159 @@
+-		return fmt.Errorf("exec failed with exit code %d", code)
++		return errutil.NewExitCoderErr(int(code))
+--- a/pkg/flagutil/flagutil.go
++++ b/pkg/flagutil/flagutil.go
+@@ -56,0 +57 @@
++			cache[k] = len(results)
+@@ -106,6 +107,2 @@
+-		if len(arr) > 1 {
+-			return val, nil
+-		}
+-		if envVal, ok := os.LookupEnv(arr[0]); ok {
+-			return arr[0] + "=" + envVal, nil
+-		}
++		// The API client already resolved local values. A bare key unsets
++		// an inherited variable and must never read the daemon environment.
+@@ -138 +135 @@
+-	if env := strutil.DedupeStrSlice(env); len(env) > 0 {
++	if len(env) > 0 {
