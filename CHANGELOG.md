@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Hardened mode for containers of Docker and Podman, chosen with a runtime
+  registered with `--hardened` or the annotation `dev.nucleus.hardened=true`. It
+  drops all capabilities, adds Nucleus' syscall allowlist to the engine's
+  profile, and uses Landlock and `noexec` mounts so that no path is both writable
+  and executable unless a mount asks for `exec`.
+- `benches/oci_runtimes.py` compares Nucleus with `runc` and other OCI runtimes.
+
+### Changed
+- The README compares container start with `runc`, `crun` and `youki`. It used to
+  compare Nucleus alone with all of `docker run`.
+
+### Fixed
+- An ordinary user can run a bundle from `runc spec --rootless` directly. Bind
+  mounts and `exec` failed with `EPERM` unless an engine had set up a user
+  namespace first, as rootless Docker and Podman do.
+
 ## [0.10.0] - 2026-12-25
 
 ### Added

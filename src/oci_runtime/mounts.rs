@@ -5,6 +5,7 @@
 //! resolved by the kernel with `RESOLVE_IN_ROOT` and then used through the
 //! resulting descriptor, so image symlinks cannot redirect a mount to the host.
 
+use super::mount_table::MountTable;
 use super::spec::{relative_destination, unsupported, Device, IdMap, Mount, Spec};
 use crate::error::{NucleusError, Result};
 use nix::errno::Errno;
@@ -279,7 +280,12 @@ pub fn open_sources(
         let source = bundle.join(&entry.source);
         let source = open(&source, OFlag::O_PATH | OFlag::O_CLOEXEC, Mode::empty())
             .map_err(|e| describe(&format!("source {source:?}: {e}")))?;
-        let tree = clone_tree(&source, options.flags & libc::MS_REC != 0)?;
+        let tree = match clone_tree(&source, options.flags & libc::MS_REC != 0) {
+            // An ordinary user calls directly. Init has the same access to
+            // the source, and the privilege to clone it once in its namespace.
+            Err(Errno::EPERM) if !mapped => return Ok(None),
+            result => result.map_err(|e| describe(&e))?,
+        };
         // The kernel cuts the mounts of a new user namespace off from the
         // host's. This one enters from outside, so do the same.
         if remapped {
@@ -345,6 +351,7 @@ fn with_label(mut data: Vec<String>, kind: &str, label: &str) -> String {
     data.join(",")
 }
 
+/// Returns the ID of the new mount.
 fn mount_one(
     root: &OwnedFd,
     bundle: &Path,
@@ -352,7 +359,7 @@ fn mount_one(
     cgroup: Option<&Path>,
     entry: &Mount,
     opened: Option<&OwnedFd>,
-) -> Result<()> {
+) -> Result<u64> {
     let destination = relative_destination(&entry.destination)?;
     let mut options = parse_options(&entry.options)?;
     let describe = || format!("mount {:?} at {:?}", entry.source, entry.destination);
@@ -401,7 +408,7 @@ fn mount_one(
         mount(NONE, &fd_path(&mounted), NONE, flags, NONE)
             .map_err(|e| fail(format!("propagation of {}", describe()), e))?;
     }
-    Ok(())
+    mount_id(&mounted)
 }
 
 fn restrict(mounted: &OwnedFd, options: &Options) -> nix::Result<()> {
@@ -486,11 +493,117 @@ fn mount_ids() -> Result<Vec<u64>> {
     Ok(mounts.lines().filter_map(id).collect())
 }
 
+/// The ID of the mount `file` is on, as in mountinfo. Does not need /proc, which
+/// is the container's once its root is entered.
 fn mount_id(file: &OwnedFd) -> Result<u64> {
-    let info = fs::read_to_string(format!("/proc/self/fdinfo/{}", file.as_raw_fd()))?;
-    info.lines()
-        .find_map(|line| line.strip_prefix("mnt_id:")?.trim().parse().ok())
-        .ok_or_else(|| fail("mount ID", "not in fdinfo"))
+    // SAFETY: zero is valid for every field; the kernel fills in the rest.
+    let mut stat: libc::statx = unsafe { std::mem::zeroed() };
+    // SAFETY: file is live, the path is terminated and stat is writable.
+    Errno::result(unsafe {
+        libc::syscall(
+            libc::SYS_statx,
+            file.as_raw_fd(),
+            c"".as_ptr(),
+            libc::AT_EMPTY_PATH,
+            libc::STATX_MNT_ID,
+            &mut stat,
+        )
+    })
+    .map_err(|e| fail("mount ID", e))?;
+    if stat.stx_mask & libc::STATX_MNT_ID == 0 {
+        return Err(fail("mount ID", "not reported by the kernel"));
+    }
+    Ok(stat.stx_mnt_id)
+}
+
+/// Open an absolute path of the entered root that contains no symlinks, on the
+/// mount with the given ID if there is one. `None` if something else is there.
+pub fn open_exact(path: &Path, mount: Option<u64>) -> Result<Option<OwnedFd>> {
+    let dir = OFlag::O_PATH | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC;
+    let root = open("/", dir, Mode::empty())?;
+    let relative = path.strip_prefix("/").unwrap_or(path);
+    let file = match open_in_root(&root, relative, libc::RESOLVE_NO_SYMLINKS) {
+        Ok(file) => file,
+        Err(Errno::ENOENT | Errno::ENOTDIR | Errno::ELOOP | Errno::EACCES) => return Ok(None),
+        Err(e) => return Err(fail(format!("{path:?}"), e)),
+    };
+    match mount {
+        Some(id) if mount_id(&file)? != id => Ok(None),
+        _ => Ok(Some(file)),
+    }
+}
+
+/// What hardening has to know about the mounts it finds later, by mount ID.
+#[derive(Debug, Default)]
+pub struct Placed {
+    /// The image's state directories, see `separate_state`.
+    pub state: Vec<u64>,
+    /// Mounts of the configuration, and whether it asks for `exec` on them.
+    pub configured: Vec<(u64, bool)>,
+}
+
+/// Turn the image's state directories into mounts of their own. Landlock alone
+/// does not stop the dynamic loader from running a program in them; a mount can.
+fn separate_state(root: &OwnedFd, spec: &Spec) -> Result<Vec<u64>> {
+    let mut used = Vec::new();
+    for entry in &spec.mounts {
+        used.push(relative_destination(&entry.destination)?);
+    }
+    if let Some(process) = &spec.process {
+        used.push(relative_destination(&process.cwd)?);
+    }
+    let mut ids = Vec::new();
+    for name in super::harden::STATE_DIRS {
+        let describe = |e: Errno| fail(format!("/{name}"), e);
+        // Mounts below it would create it later, as part of the image.
+        if used.iter().any(|path| path.starts_with(name)) {
+            ensure(root, Path::new(name), true).map_err(describe)?;
+        }
+        let dir = match open_in_root(root, Path::new(name), libc::RESOLVE_NO_SYMLINKS) {
+            Ok(dir) => dir,
+            // A link leads to another of them, or to where nothing is written.
+            Err(Errno::ENOENT | Errno::ELOOP) => continue,
+            Err(e) => return Err(describe(e)),
+        };
+        if fstat(&dir)?.st_mode & libc::S_IFMT != libc::S_IFDIR {
+            continue;
+        }
+        let tree = clone_tree(&dir, true).map_err(describe)?;
+        attach_tree(&tree, &dir).map_err(describe)?;
+        ids.push(mount_id(&tree)?);
+    }
+    Ok(ids)
+}
+
+/// Let nothing be executed from writable mounts, unless the configuration has an
+/// explicit `exec` for the mount or the one it came with.
+pub fn seal(spec: &Spec, table: &MountTable, placed: &Placed) -> Result<()> {
+    let readonly = spec.root.as_ref().is_some_and(|r| r.readonly);
+    for entry in table.visible() {
+        // Landlock keeps the image itself from being written.
+        if entry.path == Path::new("/") {
+            continue;
+        }
+        let chosen = table
+            .ancestry(entry)
+            .find_map(|e| placed.configured.iter().find(|(id, _)| *id == e.id))
+            .is_some_and(|(_, exec)| *exec);
+        let mut set = 0;
+        if entry.writable && entry.executable && !chosen {
+            set |= libc::MOUNT_ATTR_NOEXEC;
+        }
+        // Part of the image, so `finish` would have included them.
+        if readonly && placed.state.contains(&entry.id) {
+            set |= libc::MOUNT_ATTR_RDONLY;
+        }
+        if set != 0 {
+            let describe = || format!("hardening the mount at {:?}", entry.path);
+            let mounted = open_exact(&entry.path, Some(entry.id))?
+                .ok_or_else(|| fail(describe(), "it cannot be reached"))?;
+            set_attributes(&mounted, set, 0, false).map_err(|e| fail(describe(), e))?;
+        }
+    }
+    Ok(())
 }
 
 /// Where a container path leads within `root`, absolute there and free of
@@ -790,7 +903,7 @@ pub fn prepare(
     bundle: &Path,
     cgroup: Option<&Path>,
     sources: &Sources,
-) -> Result<OwnedFd> {
+) -> Result<(OwnedFd, Placed)> {
     let initial = match spec.linux.rootfs_propagation.as_str() {
         "private" | "rprivate" => MsFlags::MS_PRIVATE,
         "" | "slave" | "rslave" | "unbindable" | "runbindable" => MsFlags::MS_SLAVE,
@@ -820,8 +933,15 @@ pub fn prepare(
     mount(NONE, &path, NONE, MsFlags::MS_PRIVATE | recursive, NONE).map_err(root_fail)?;
     let dir = OFlag::O_PATH | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC;
     let root = open(&path, dir, Mode::empty()).map_err(|e| fail("rootfs", e))?;
+    let mut placed = Placed::default();
+    if spec.hardening.is_some() {
+        placed.state = separate_state(&root, spec)?;
+    }
     for (entry, tree) in spec.mounts.iter().zip(sources) {
-        mount_one(&root, bundle, spec, cgroup, entry, tree.as_ref())?;
+        let id = mount_one(&root, bundle, spec, cgroup, entry, tree.as_ref())?;
+        let options = parse_options(&entry.options)?;
+        let exec = (options.clear | options.rec_clear) & libc::MOUNT_ATTR_NOEXEC != 0;
+        placed.configured.push((id, exec));
     }
     setup_dev(&root, spec)?;
     // Engines may name a working directory the image does not have.
@@ -832,7 +952,7 @@ pub fn prepare(
     if spec.process.as_ref().is_some_and(|p| p.terminal) {
         ensure(&root, Path::new("dev/console"), false).map_err(|e| fail("/dev/console", e))?;
     }
-    Ok(root)
+    Ok((root, placed))
 }
 
 /// Switch to the prepared root and detach the host's.
@@ -946,26 +1066,31 @@ fn read_only(path: &str, recursive: bool) -> Result<()> {
         .map_err(|e| fail(format!("read-only {path:?}"), e))
 }
 
+/// The container has a namespace of this kind apart from the runtime's own. A
+/// path may well lead back to that one, as with a pod on the host's network.
+pub fn isolated(spec: &Spec, kind: &str) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(namespace) = spec.namespace(kind) else {
+        return false;
+    };
+    namespace.join_path().is_none_or(|path| {
+        let file = match kind {
+            "network" => "net",
+            other => other,
+        };
+        match (
+            fs::metadata(path),
+            fs::metadata(format!("/proc/self/ns/{file}")),
+        ) {
+            (Ok(a), Ok(b)) => (a.dev(), a.ino()) != (b.dev(), b.ino()),
+            _ => false,
+        }
+    })
+}
+
 /// Refuse sysctls that would change the host: only those kept per namespace,
 /// and only when the container does not share that namespace with the runtime.
 pub fn check_sysctls(spec: &Spec) -> Result<()> {
-    let isolated = |kind: &str| match spec.namespace(kind) {
-        None => false,
-        Some(ns) => ns.join_path().is_none_or(|path| {
-            use std::os::unix::fs::MetadataExt;
-            let file = match kind {
-                "network" => "net",
-                other => other,
-            };
-            match (
-                fs::metadata(path),
-                fs::metadata(format!("/proc/self/ns/{file}")),
-            ) {
-                (Ok(a), Ok(b)) => (a.dev(), a.ino()) != (b.dev(), b.ino()),
-                _ => false,
-            }
-        }),
-    };
     for key in spec.linux.sysctl.keys() {
         let name = key.replace('/', ".");
         if name.split('.').any(str::is_empty) {
@@ -989,7 +1114,7 @@ pub fn check_sysctls(spec: &Spec) -> Result<()> {
                 )))
             }
         };
-        if !isolated(kind) {
+        if !isolated(spec, kind) {
             return Err(NucleusError::ConfigError(format!(
                 "sysctl {key:?} needs a {kind} namespace separate from the host's"
             )));

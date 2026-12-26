@@ -21,12 +21,31 @@ Production deployments are built to be:
 
 ## Benchmarks
 
-### Cold Start
+### Container Start
 
-| Runtime | Startup Time |
-|---|---|
-| **Nucleus** | **12 ms** |
-| Docker | ~500 ms |
+Every runtime starts the same bundle with the same limits and Docker's seccomp
+profile, called as containerd calls them. Medians of 40 rounds:
+
+| Runtime | Create to first output | CPU time to create, run and delete |
+|---|---|---|
+| runc 1.6.0 | 40 ms | 39 ms |
+| youki 0.7.0 | 26 ms | 21 ms |
+| **Nucleus** | **19 ms** | **11 ms** |
+| **Nucleus, [hardened](#hardened-mode)** | **19 ms** | **12 ms** |
+| crun 1.31 | 9 ms | 8 ms |
+
+Most of a `docker run` is Docker's own time. In the same VM, without networking,
+it took 142 ms with runc, 124 ms with hardened Nucleus, 106 ms with Nucleus and
+103 ms with crun (medians of 20 rounds).
+
+Once started, a container runs on the host kernel under each of these, so
+programs are about as fast. Hardened mode adds a second syscall filter and
+Landlock: a loop of 1-byte reads and writes took about 40% more CPU time than
+under plain Nucleus, opening files about 25% more, and starting processes about
+the same.
+
+> Measured as root in a 2-CPU VM on a busy host, so compare the rows rather than
+> rely on the absolute times. Reproduce with `benches/oci_runtimes.py`.
 
 ### PostgreSQL 18 (pgbench, 8 clients, 30s, scale 50, 3 runs)
 
@@ -172,7 +191,7 @@ The Cargo package name is `nucleus-container`; it installs the `nucleus` binary.
 
 ## Recent Features
 
-- **OCI runtime for Docker and Podman** – `docker run --runtime nucleus` and `podman --runtime nucleus` run ordinary images. See [Using Nucleus with Docker and Podman](#using-nucleus-with-docker-and-podman).
+- **OCI runtime for Docker and Podman** – `docker run --runtime nucleus` and `podman --runtime nucleus` run ordinary images, optionally in a [hardened mode](#hardened-mode). See [Using Nucleus with Docker and Podman](#using-nucleus-with-docker-and-podman).
 - **GPU passthrough** – `--gpu auto|nvidia|amd|intel|all` binds host GPU device nodes into `/dev`, installs a cgroup v2 device allowlist (`BPF_PROG_TYPE_CGROUP_DEVICE`), relaxes the seccomp `ioctl` filter for vendor driver ioctls, and bind-mounts driver support files. Explicit device selection, NVIDIA env vars, and a programmatic `gpu` config document field are supported. See [spec/gpu-passthrough.md](spec/gpu-passthrough.md).
 - **Local signed image snapshots** – Native overlay-backed containers can be committed, verified, inspected, loaded, and run as thin image directories over a Nix rootfs base.
 - **Privilege drop for services** – `--user`, `--group`, and `--additional-group` now apply a real post-setup workload identity in both the native runtime and gVisor.
@@ -1431,8 +1450,8 @@ capabilities, seccomp profile, AppArmor profile, device rules and limits from th
 engine's `config.json`, which is about the isolation `runc` provides. The stricter
 defaults of `nucleus run` (all capabilities dropped, Landlock, the small syscall
 allowlist, denied egress) do not apply, because ordinary images need more than
-they allow. Tighten containers with the engine's own options, such as
-`--cap-drop ALL --security-opt no-new-privileges --read-only`.
+they allow. Tighten containers with the engine's own options, or opt into
+[hardened mode](#hardened-mode).
 
 Requirements: Linux 5.14 or later and cgroup v2. With the systemd cgroup driver,
 which is the default of both engines, `busctl` must be in the engine's `PATH`.
@@ -1456,6 +1475,60 @@ Not supported:
   the host.
 - Lazy page migration and page servers for checkpoints.
 - `org.systemd.property.*` annotations, which are ignored.
+
+### Hardened mode
+
+Hardened mode keeps the engine's policy and takes away from it, the way
+`nucleus run` does. It never grants anything the engine withheld. Register it as
+a runtime of its own:
+
+```json
+{
+  "runtimes": {
+    "nucleus": { "path": "/usr/local/bin/nucleus" },
+    "nucleus-hardened": { "path": "/usr/local/bin/nucleus", "runtimeArgs": ["--hardened"] }
+  }
+}
+```
+
+Then use `docker run --runtime nucleus-hardened ...`, or ask for it per container
+with `--annotation dev.nucleus.hardened=true`. With Podman, add
+`--runtime-flag hardened`.
+
+| | Effect |
+|---|---|
+| Capabilities | None, also for root, for `exec` and for `exec --privileged`. `no_new_privs` is always set |
+| Syscalls | The allowlist of `nucleus run`, with calls ordinary servers need, on top of the engine's profile. Others fail with an error instead of ending the process. 32-bit programs do not run |
+| Files | A path can be written or executed, not both. `/dev`, `/home`, `/media`, `/mnt`, `/root`, `/run`, `/srv`, `/tmp`, `/var` and writable mounts can be written; the rest of the image and read-only mounts can be executed. Landlock enforces this, and `noexec` mounts stop the dynamic loader from running what was written |
+| Memory | No mapping that is writable and executable. Node.js, Java, .NET and other JIT compilers need `--annotation dev.nucleus.hardened.allow-jit=true` |
+| Host namespaces | With `--pid host` no signals to host processes, with `--network host` no connections to their abstract sockets |
+
+What this means for images:
+
+- Those that start as root to change ownership or switch user fail, as with
+  `--cap-drop ALL`. Start them as their user, such as
+  `--user postgres` for `postgres`.
+- Package managers cannot install into a running container.
+- A program on a writable volume does not run. Mount the volume read-only, or for
+  a tmpfs state the exception: `--tmpfs /work:exec`. An explicit `exec` also
+  covers mounts below that one.
+- The rule is per path. A volume mounted writable in one place and read-only in
+  another can be written through the first and executed through the second.
+- `/home`, `/tmp`, `/var` and the others are separate mounts, so a file cannot be
+  hard-linked from one to another.
+- A custom seccomp profile has to allow the `seccomp` syscall, as Docker's does.
+  Otherwise the container fails to start.
+- `startContainer` hooks run under the engine's seccomp profile, not the
+  additional one.
+- Network access remains the engine's decision.
+
+Containers with a device rule that allows everything, as Docker's `--privileged`
+sets, are refused, and so are `checkpoint` and `restore`, because CRIU loses Landlock
+rules. Requires Landlock ABI 3 (Linux 6.2), and ABI 6 (Linux 6.12) for containers
+in the host's PID or network namespace.
+
+Adding `--hardened` to a runtime that has running containers does not harden
+those. `exec` into them fails until they are created again.
 
 ## OCI Bundles For gVisor
 

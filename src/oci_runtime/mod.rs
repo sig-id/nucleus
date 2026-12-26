@@ -3,7 +3,8 @@
 //! In this role the engine owns the policy. Mounts, capabilities, seccomp and
 //! limits are applied as its `config.json` states them, which is weaker than
 //! Nucleus' own modes: those drop every capability and use Landlock and a
-//! small syscall allowlist. A setting that cannot be applied is an error.
+//! small syscall allowlist. A setting that cannot be applied is an error. The
+//! opt-in `--hardened` brings most of that strictness here, see [`harden`].
 //!
 //! The command line follows runc. Four commands also exist with a different
 //! meaning for Nucleus' own containers, so [`dispatch`] decides who handles
@@ -16,6 +17,8 @@ mod checkpoint;
 mod compat_syscalls;
 mod container;
 mod criu;
+mod harden;
+mod mount_table;
 mod mounts;
 mod placement;
 mod process;
@@ -53,6 +56,9 @@ struct Cli {
     /// Create cgroups through systemd; cgroupsPath is slice:prefix:name
     #[arg(long, global = true)]
     systemd_cgroup: bool,
+    /// Confine every container beyond what the engine asks for
+    #[arg(long, global = true)]
+    hardened: bool,
     #[command(subcommand)]
     command: Cmd,
 }
@@ -375,6 +381,7 @@ fn run(cli: Cli, root: &Path, args: &[OsString]) -> Result<i32> {
                 console_socket: console_socket.as_deref(),
                 systemd_cgroup: cli.systemd_cgroup,
                 new_keyring: !no_new_keyring,
+                hardened: cli.hardened,
             })?;
         }
         Cmd::Start { id } => load(&id)?.start()?,
@@ -401,6 +408,7 @@ fn run(cli: Cli, root: &Path, args: &[OsString]) -> Result<i32> {
                     console_socket: exec.console_socket.as_deref(),
                     detach: exec.detach,
                     new_keyring: !exec.no_new_keyring,
+                    hardened: cli.hardened,
                 },
             );
         }
@@ -444,6 +452,7 @@ fn run(cli: Cli, root: &Path, args: &[OsString]) -> Result<i32> {
                     console_socket: console_socket.as_deref(),
                     systemd_cgroup: cli.systemd_cgroup,
                     new_keyring: false,
+                    hardened: cli.hardened,
                 },
                 detach,
                 lsm_profile: lsm_profile.as_deref(),

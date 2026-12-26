@@ -18,6 +18,8 @@ pkgs.testers.runNixOSTest {
     imports = [ common ];
     virtualisation.docker.daemon.settings.default-runtime = "nucleus";
     virtualisation.podman.enable = true;
+    users.users.alice.isNormalUser = true;
+    environment.systemPackages = [ pkgs.runc pkgs.jq ];
   };
 
   nodes.remap = {
@@ -79,6 +81,73 @@ pkgs.testers.runNixOSTest {
         expect(run(docker, f"--device {disk}:/dev/d:r", read), "readable")
         expect(run(docker, f"--device {disk}:/dev/d:r", write), "refused")
         expect(run(docker, "--privileged", "mknod /m c 1 1 && head -c1 /m | wc -c"), "1")
+
+    with subtest("hardened containers lose privileges and cannot run what they wrote"):
+        hard = "--runtime nucleus-hardened"
+        chosen = "--annotation dev.nucleus.hardened=true"
+        for machine in (docker, remap):
+            for args in (hard, chosen):
+                status = "grep -E \"CapEff|CapBnd|NoNew|Seccomp_filters\" /proc/self/status | cut -f2 | xargs"
+                expect(run(machine, args, status), "0000000000000000 0000000000000000 1 2")
+            expect(run(machine, hard, "echo $(echo forked)"), "forked")
+            dropped = "cp /bin/busybox /tmp/busybox && ! /tmp/busybox true 2>/dev/null && echo refused"
+            expect(run(machine, "", "cp /bin/busybox /tmp/busybox && /tmp/busybox echo ran"), "ran")
+            expect(run(machine, hard, dropped), "refused")
+            # What the loader maps is not execve, which only a mount can stop.
+            expect(run(machine, hard, "grep -cE \" /(tmp|home|var|root) .*noexec\" /proc/mounts >/dev/null && echo mounted"), "mounted")
+            expect(run(machine, hard, "touch /bin/x 2>/dev/null || echo refused"), "refused")
+            # The mount options hold below a directory that may be executed.
+            expect(run(machine, f"{hard} -v tools:/bin/tools", "chmod 777 /bin/tools; cp /bin/busybox /bin/tools/busybox; ! /bin/tools/busybox true 2>/dev/null && echo refused"), "refused")
+            expect(run(machine, f"{hard} --tmpfs /x:exec", "cp /bin/busybox /x/busybox; /x/busybox echo chosen"), "chosen")
+            expect(run(machine, hard, "mount -t tmpfs x /mnt 2>&1 | grep -c \"ermission denied\|not permitted\""), "1")
+            machine.succeed("docker volume rm tools")
+
+    with subtest("hardening goes by the mounts, not by their names"):
+        copy = lambda path: f"cp /bin/busybox {path}/busybox && test -x {path}/busybox && ! {path}/busybox true 2>/dev/null && echo refused"
+        docker.succeed("mkdir -p /srv/tree/sub /srv/tool && mount -t tmpfs none /srv/tree/sub")
+        mounted = "--mount type=bind,src=/srv/tree,dst=/opt/tree"
+        for options in ("", ",readonly,bind-recursive=writable"):
+            expect(run(docker, f"{hard} {mounted}{options}", copy("/opt/tree/sub")), "refused")
+        docker.succeed("umount /srv/tree/sub")
+        # The container moves a mount away and puts its own program there.
+        docker.succeed(f"docker run -d --name mover {hard} -v /srv/tool:/var/lib/tool:ro test sleep 600")
+        docker.succeed("docker exec mover sh -c 'mkdir -p /tmp/l/tool && cp /bin/busybox /tmp/l/tool/busybox && mv /var/lib /var/moved && ln -s /tmp/l /var/lib && test -x /var/lib/tool/busybox'")
+        docker.fail("docker exec mover /var/lib/tool/busybox true")
+        docker.succeed("docker rm -f mover")
+
+    with subtest("hardening covers exec, networking and host namespaces"):
+        docker.succeed(f"docker run -d --name web {hard} -p 8081:80 -v srv:/data test httpd -f -p 80 -h /etc")
+        docker.wait_until_succeeds("curl -fs http://127.0.0.1:8081/passwd | grep root", timeout=30)
+        for args in ("", "--privileged"):
+            expect(docker.succeed(f"docker exec {args} web grep CapEff /proc/self/status").split()[1], "0000000000000000")
+        docker.fail("docker exec web sh -c 'cp /bin/busybox /tmp/busybox && /tmp/busybox true'")
+        docker.succeed("docker exec web kill -0 1")
+        docker.succeed("docker rm -f web && docker volume rm srv")
+        host_pid = docker.succeed("systemctl show -p MainPID --value docker").strip()
+        expect(run(docker, f"--pid host {chosen}", f"kill -0 {host_pid} 2>/dev/null || echo refused"), "refused")
+        expect(run(docker, "--pid host --cap-drop ALL", f"kill -0 {host_pid} && echo allowed"), "allowed")
+
+    with subtest("requests hardening cannot honour are refused"):
+        for args, message in (
+            (f"{hard} --privileged", "all devices"),
+            (f"{hard} --annotation dev.nucleus.hardened=false", "contradicts"),
+            ("--annotation dev.nucleus.hardened=yes", "expected"),
+        ):
+            output = docker.fail(f"docker run --rm {args} test true 2>&1")
+            assert message in output, f"{args}: {output}"
+
+    with subtest("an ordinary user can run a bundle directly"):
+        docker.succeed("mkdir -p /home/alice/b/rootfs && docker create --name export test && docker export export | tar -x -C /home/alice/b/rootfs && docker rm export")
+        docker.succeed("chown -R alice /home/alice/b && cd /home/alice/b && runuser -u alice -- runc spec --rootless && jq '.process.terminal=false | .process.args=[\"sleep\",\"600\"]' config.json > c && mv c config.json && chown -R alice /home/alice/b")
+        for flags in ("", "--hardened"):
+            nucleus = f"${nucleus}/bin/nucleus {flags} --root /home/alice/state"
+            alice = lambda command: f"runuser -u alice -- {nucleus} {command}"
+            docker.succeed(alice("create --bundle /home/alice/b one </dev/null >/dev/null 2>&1") + " && " + alice("start one"))
+            expect(docker.succeed(alice("exec one id -u")).strip(), "0")
+            if flags:
+                refused = docker.fail(f"{nucleus} checkpoint --image-path /tmp/image one 2>&1")
+                assert "hardened" in refused, refused
+            docker.succeed(alice("delete --force one"))
 
     with subtest("limits reach the cgroup and survive a systemd reload"):
         docker.succeed("docker run -d --name limited --memory 64m --cpus 0.5 --pids-limit 50 test sleep 600")

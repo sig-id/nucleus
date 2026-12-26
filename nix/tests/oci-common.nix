@@ -19,6 +19,7 @@ rec {
       pathsToLink = [ "/bin" "/bin32" "/etc" ];
     };
     runAsRoot = null;
+    extraCommands = "mkdir -m 1777 tmp";
     config = {
       Env = [ "PATH=/bin" ];
       Cmd = [ "/bin/sh" ];
@@ -33,7 +34,13 @@ rec {
       cores = 2;
       docker = {
         enable = true;
-        daemon.settings.runtimes.nucleus.path = "${nucleus}/bin/nucleus";
+        daemon.settings.runtimes = {
+          nucleus.path = "${nucleus}/bin/nucleus";
+          nucleus-hardened = {
+            path = "${nucleus}/bin/nucleus";
+            runtimeArgs = [ "--hardened" ];
+          };
+        };
       };
     };
     # Docker uses AppArmor only if the parser is at its traditional path, and
