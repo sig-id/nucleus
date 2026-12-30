@@ -432,6 +432,9 @@ pub struct VolumeMount {
     pub dest: PathBuf,
     /// Whether the volume is mounted read-only.
     pub read_only: bool,
+    /// Whether the workload may execute files of the volume. Only a read-only
+    /// volume is executable; on one that is written this is ignored.
+    pub allow_execute: bool,
 }
 
 /// How a pre-built rootfs is exposed inside the container.
@@ -2272,6 +2275,7 @@ mod tests {
             source: VolumeSource::Tmpfs { size: None },
             dest: PathBuf::from("/run/nucleus"),
             read_only: false,
+            allow_execute: false,
         });
         let err = shadowed.validate_broker_socket().unwrap_err();
         assert!(err.to_string().contains("reserved"), "{err}");
@@ -3202,6 +3206,7 @@ mod tests {
                 },
                 dest: PathBuf::from("/var/lib/app"),
                 read_only: false,
+                allow_execute: false,
             });
 
         let err = cfg.validate_runtime_support().unwrap_err();
@@ -3219,6 +3224,7 @@ mod tests {
                 },
                 dest: PathBuf::from("/host-proc"),
                 read_only: true,
+                allow_execute: false,
             });
 
         let err = cfg.validate_runtime_support().unwrap_err();
@@ -3237,6 +3243,7 @@ mod tests {
                 },
                 dest: PathBuf::from("var/lib/app"),
                 read_only: false,
+                allow_execute: false,
             });
 
         let err = cfg.validate_runtime_support().unwrap_err();
@@ -3255,6 +3262,7 @@ mod tests {
                 },
                 dest: PathBuf::from("/etc"),
                 read_only: false,
+                allow_execute: false,
             });
 
         let err = cfg.validate_runtime_support().unwrap_err();
@@ -3314,6 +3322,7 @@ mod tests {
                 },
                 dest: PathBuf::from("/workspace"),
                 read_only: false,
+                allow_execute: false,
             });
 
         let err = cfg.validate_runtime_support().unwrap_err();
@@ -3332,6 +3341,7 @@ mod tests {
                 },
                 dest: PathBuf::from(DEFAULT_HOME_PATH),
                 read_only: false,
+                allow_execute: false,
             });
 
         let err = cfg.validate_runtime_support().unwrap_err();
@@ -3363,6 +3373,7 @@ mod tests {
                 },
                 dest: PathBuf::from("/../../var/lib/app"),
                 read_only: false,
+                allow_execute: false,
             });
 
         let err = cfg.validate_runtime_support().unwrap_err();

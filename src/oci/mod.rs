@@ -2661,6 +2661,7 @@ pub(crate) mod tests {
                     },
                     dest: std::path::PathBuf::from("/var/lib/app"),
                     read_only: true,
+                    allow_execute: false,
                 },
                 crate::container::VolumeMount {
                     source: crate::container::VolumeSource::Tmpfs {
@@ -2668,6 +2669,7 @@ pub(crate) mod tests {
                     },
                     dest: std::path::PathBuf::from("/var/cache/app"),
                     read_only: false,
+                    allow_execute: false,
                 },
             ])
             .unwrap();
@@ -2788,6 +2790,7 @@ pub(crate) mod tests {
                 },
                 dest: std::path::PathBuf::from("/host-proc"),
                 read_only: true,
+                allow_execute: false,
             }])
             .unwrap_err();
 
@@ -2805,6 +2808,7 @@ pub(crate) mod tests {
                 },
                 dest: std::path::PathBuf::from("/usr/bin"),
                 read_only: true,
+                allow_execute: false,
             }])
             .unwrap_err();
 

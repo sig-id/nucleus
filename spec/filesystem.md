@@ -91,7 +91,7 @@ Nucleus uses memory-backed filesystems (tmpfs/ramfs) for container root to achie
 
 `--workspace <host-path>` establishes the host project tree as a first-class
 container workspace. The container destination is fixed at `/workspace`; use
-regular `--volume SOURCE:DEST[:ro|rw]` only for additional mounts that are not
+regular `--volume SOURCE:DEST[:OPTIONS]` only for additional mounts that are not
 the primary workspace contract.
 
 `--workdir <container-path>` selects the process working directory and defaults

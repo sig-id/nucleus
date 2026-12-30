@@ -163,6 +163,11 @@ mode rejects writable executable workspaces to avoid drop-and-exec attacks.
 OCI/gVisor receives the same mount contract through bundle mount options:
 workspace mounts are `nosuid,nodev,noexec` unless `--workspace-exec` is set.
 
+Volume execution is explicit too. Native Landlock denies execute on every
+volume by default. `--volume SOURCE:DEST:ro,exec` grants read and execute on a
+read-only one; `exec` without `ro` is refused, so no volume is both written and
+executed.
+
 The sandbox home is a private tmpfs and is writable by the workload, but not
 executable. Provider configuration mounts are explicit exceptions under that
 home. Read-only provider mounts rely on both mount-level `ro` and the default

@@ -1181,7 +1181,9 @@ enum Commands {
         systemd_credentials: Vec<String>,
 
         /// Mount a host path as a bind volume: SOURCE:DEST[:OPTIONS] (repeatable).
-        /// OPTIONS is a comma-separated list of `ro`, `rw` and `caller-owned`.
+        /// OPTIONS is a comma-separated list of `ro`, `rw`, `caller-owned` and
+        /// `exec`. `exec` lets the workload execute files of the volume, and
+        /// is refused without `ro`.
         /// `caller-owned` admits a directory you own under /home, /tmp, /run
         /// or /var/lib, which generic volumes refuse.
         #[arg(long = "volume")]
@@ -1849,14 +1851,15 @@ struct BindVolumeSpec<'a> {
     dest: &'a str,
     read_only: bool,
     caller_owned: bool,
+    allow_execute: bool,
 }
 
 /// Parse `SOURCE:DEST[:OPTIONS]`, where OPTIONS is a comma-separated list of
-/// `ro`, `rw` and `caller-owned`.
+/// `ro`, `rw`, `caller-owned` and `exec`, which needs `ro`.
 fn parse_bind_volume_spec(spec: &str) -> Result<BindVolumeSpec<'_>> {
     let invalid = || {
         NucleusError::ConfigError(format!(
-            "Invalid volume format '{}', expected SOURCE:DEST[:OPTIONS] with OPTIONS from ro, rw, caller-owned",
+            "Invalid volume format '{}', expected SOURCE:DEST[:OPTIONS] with OPTIONS from ro, rw, caller-owned, exec (exec only with ro)",
             spec
         ))
     };
@@ -1868,6 +1871,7 @@ fn parse_bind_volume_spec(spec: &str) -> Result<BindVolumeSpec<'_>> {
     };
     let mut access = None;
     let mut caller_owned = false;
+    let mut allow_execute = false;
     for option in options.split(',').filter(|option| !option.is_empty()) {
         let read_only = match option {
             "ro" => true,
@@ -1876,17 +1880,25 @@ fn parse_bind_volume_spec(spec: &str) -> Result<BindVolumeSpec<'_>> {
                 caller_owned = true;
                 continue;
             }
+            "exec" if !allow_execute => {
+                allow_execute = true;
+                continue;
+            }
             _ => return Err(invalid()),
         };
         if access.replace(read_only).is_some() {
             return Err(invalid());
         }
     }
+    if allow_execute && access != Some(true) {
+        return Err(invalid());
+    }
     Ok(BindVolumeSpec {
         source,
         dest,
         read_only: access.unwrap_or(false),
         caller_owned,
+        allow_execute,
     })
 }
 
@@ -3221,6 +3233,7 @@ fn try_main() -> Result<i32> {
                     dest: dest_raw,
                     read_only,
                     caller_owned,
+                    allow_execute,
                 } = parse_bind_volume_spec(spec)?;
                 let source = std::fs::canonicalize(source_raw).map_err(|e| {
                     NucleusError::ConfigError(format!(
@@ -3242,6 +3255,7 @@ fn try_main() -> Result<i32> {
                     },
                     dest: PathBuf::from(dest_raw),
                     read_only,
+                    allow_execute,
                 });
             }
 
@@ -3286,6 +3300,7 @@ fn try_main() -> Result<i32> {
                     source: VolumeSource::Tmpfs { size },
                     dest: PathBuf::from(dest),
                     read_only,
+                    allow_execute: false,
                 });
             }
 
@@ -4166,6 +4181,16 @@ service_mode = "strict-agent"
             assert!(both.caller_owned && both.read_only, "{spec}");
         }
 
+        assert!(
+            !parse_bind_volume_spec("/src:/dst:ro")
+                .unwrap()
+                .allow_execute
+        );
+        for spec in ["/src:/dst:ro,exec", "/src:/dst:exec,caller-owned,ro"] {
+            let run = parse_bind_volume_spec(spec).unwrap();
+            assert!(run.allow_execute && run.read_only, "{spec}");
+        }
+
         for spec in [
             "/src",
             "/src:/dst:",
@@ -4173,6 +4198,8 @@ service_mode = "strict-agent"
             "/src:/dst:ro,ro",
             "/src:/dst:caller-owned,caller-owned",
             "/src:/dst:exec",
+            "/src:/dst:rw,exec",
+            "/src:/dst:ro,exec,exec",
             "/src:/dst:ro:caller-owned",
         ] {
             assert!(parse_bind_volume_spec(spec).is_err(), "{spec}");
