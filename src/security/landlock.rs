@@ -40,6 +40,22 @@ pub(super) fn require_abi(min: u8) -> Result<()> {
     Ok(())
 }
 
+/// The part of `access` that applies to what `fd` names. The kernel takes rights over
+/// directory entries (listing, creating, removing) on a directory alone, and a rule that
+/// asks for them on a file leaves the whole policy partially enforced.
+pub(super) fn access_at(
+    fd: &PathFd,
+    access: landlock::BitFlags<AccessFs>,
+) -> Result<landlock::BitFlags<AccessFs>> {
+    use nix::sys::stat::{fstat, SFlag};
+    let kind = SFlag::from_bits_truncate(fstat(fd)?.st_mode) & SFlag::S_IFMT;
+    Ok(if kind == SFlag::S_IFDIR {
+        access
+    } else {
+        access & AccessFs::from_file(TARGET_ABI)
+    })
+}
+
 #[derive(Debug, Clone, Copy)]
 #[allow(clippy::enum_variant_names)]
 enum PathAccessMode {
@@ -439,6 +455,7 @@ impl LandlockManager {
                     access_tmp,
                     access_rw_exec,
                 );
+                let access = access_at(&fd, access)?;
                 ruleset = ruleset
                     .add_rule(PathBeneath::new(fd, access))
                     .map_err(ll_err)?;
@@ -709,5 +726,86 @@ mod tests {
             "PartiallyEnforced must return Err when best_effort=false. Block: {}",
             partial_block
         );
+    }
+
+    #[test]
+    fn a_file_is_given_only_the_rights_a_file_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, b"x").unwrap();
+        let all = AccessFs::from_all(TARGET_ABI);
+        assert_eq!(
+            access_at(&PathFd::new(dir.path()).unwrap(), all).unwrap(),
+            all
+        );
+        let read_exec = AccessFs::ReadFile | AccessFs::ReadDir | AccessFs::Execute;
+        assert_eq!(
+            access_at(&PathFd::new(&file).unwrap(), read_exec).unwrap(),
+            AccessFs::ReadFile | AccessFs::Execute
+        );
+    }
+
+    /// Both policies, strict, in a process of their own: Landlock cannot be lifted.
+    #[test]
+    #[ignore = "requires Landlock ABI 6"]
+    fn kernel_enforces_a_policy_that_names_a_file() {
+        const DIR: &str = "NUCLEUS_TEST_LANDLOCK_FILE_DIR";
+        const CUSTOM: &str = "NUCLEUS_TEST_LANDLOCK_FILE_CUSTOM";
+        if let Some(dir) = std::env::var_os(DIR) {
+            let dir = PathBuf::from(dir);
+            let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+            if std::env::var_os(CUSTOM).is_some() {
+                let rule = |path: String, access: &[&str]| serde_json::json!({ "path": path, "access": access });
+                let policy: super::super::landlock_policy::LandlockPolicy =
+                    serde_json::from_value(serde_json::json!({
+                        "min_abi": 6,
+                        "rules": [
+                            rule(path("runs"), &["read", "execute"]),
+                            rule(path("reads"), &["read"]),
+                        ],
+                    }))
+                    .unwrap();
+                assert!(policy.apply(false).unwrap());
+            } else {
+                let mut manager = LandlockManager::new();
+                manager.add_read_exec_path(&path("runs"));
+                manager.add_ro_path(&path("reads"));
+                assert!(manager.apply_container_policy_with_mode(false).unwrap());
+            }
+            let may_execute = |name: &str| {
+                let path = std::ffi::CString::new(path(name)).unwrap();
+                // A script with no interpreter: past Landlock it is refused as ENOEXEC.
+                nix::unistd::execv(&path, &[&path]).unwrap_err() == nix::errno::Errno::ENOEXEC
+            };
+            assert_eq!(std::fs::read(path("runs")).unwrap(), b"x");
+            assert!(may_execute("runs"));
+            assert_eq!(std::fs::read(path("reads")).unwrap(), b"x");
+            assert!(!may_execute("reads"));
+            assert!(std::fs::read(path("neighbour")).is_err());
+            assert!(!may_execute("neighbour"));
+            return;
+        }
+        // Outside /tmp, which the default policy lets a workload read.
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        for name in ["runs", "reads", "neighbour"] {
+            let file = dir.path().join(name);
+            std::fs::write(&file, b"x").unwrap();
+            std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .unwrap();
+        }
+        for custom in [false, true] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "security::landlock::tests::kernel_enforces_a_policy_that_names_a_file",
+                ])
+                .env(DIR, dir.path());
+            if custom {
+                child.env(CUSTOM, "1");
+            }
+            assert!(child.status().unwrap().success(), "custom policy: {custom}");
+        }
     }
 }

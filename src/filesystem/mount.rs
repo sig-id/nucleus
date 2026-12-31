@@ -1057,7 +1057,7 @@ pub(crate) fn reject_overlap_with_private_path(source: &Path, private: &Path) ->
 }
 
 /// Shared parents whose own contents belong to many owners. A caller-owned
-/// volume must be a directory strictly below them.
+/// volume must be a directory or a file strictly below them.
 const SHARED_CALLER_OWNED_SOURCE_PARENTS: &[&str] =
     &["/home", "/tmp", "/var/tmp", "/var/lib", "/run/user"];
 
@@ -1065,14 +1065,14 @@ const SHARED_CALLER_OWNED_SOURCE_PARENTS: &[&str] =
 /// an XDG runtime directory with its session sockets), never one mount.
 const PER_USER_ROOT_PARENTS: &[&str] = &["/home", "/run/user"];
 
-/// Proof that a bind source was verified as a directory the caller owns.
+/// Proof that a bind source was verified as a directory or a file the caller owns.
 ///
 /// Only [`verify_caller_owned_volume_source`] creates it, in the launching
 /// process, where the caller's host identity is still visible. Later stages
 /// run inside a user namespace that renumbers owners, so they match the
 /// pinned inode against this record instead of repeating the ownership check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CallerOwnedDir {
+pub struct CallerOwnedSource {
     dev: u64,
     ino: u64,
 }
@@ -1112,22 +1112,28 @@ fn reject_denied_caller_owned_source(source: &Path) -> Result<()> {
     Ok(())
 }
 
-fn pin_caller_owned_dir(source: &Path) -> Result<(OwnedFd, libc::stat)> {
+fn pin_caller_owned_source(source: &Path) -> Result<(OwnedFd, libc::stat)> {
     reject_denied_caller_owned_source(&normalize_bind_mount_source_for_policy(source)?)?;
     let fd = open(
         source,
-        OFlag::O_PATH | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC,
+        OFlag::O_PATH | OFlag::O_CLOEXEC,
         Mode::empty(),
     )
     .map_err(|e| {
         NucleusError::ConfigError(format!(
-            "Caller-owned volume source {source:?} must be an existing directory: {e}"
+            "Caller-owned volume source {source:?} must be an existing directory or regular file: {e}"
         ))
     })?;
     // The descriptor, not the name, is what gets mounted: apply the policy to
     // where it actually resolved.
     reject_denied_caller_owned_source(&std::fs::read_link(fd_path(&fd))?)?;
     let stat = fstat(&fd)?;
+    let kind = SFlag::from_bits_truncate(stat.st_mode) & SFlag::S_IFMT;
+    if !matches!(kind, SFlag::S_IFREG | SFlag::S_IFDIR) {
+        return Err(NucleusError::ConfigError(format!(
+            "Caller-owned volume source {source:?} must be an existing directory or regular file"
+        )));
+    }
     Ok((fd, stat))
 }
 
@@ -1135,12 +1141,12 @@ fn pin_caller_owned_dir(source: &Path) -> Result<(OwnedFd, libc::stat)> {
 ///
 /// Generic volumes refuse everything under `/home`, `/tmp`, `/run` and
 /// `/var/lib`, because those trees mix many owners' data. A caller that marks
-/// a volume `caller-owned` vouches for one directory of its own there, such
-/// as an orchestrator's per-attempt directory. The directory must be owned by
+/// a volume `caller-owned` vouches for one directory or file of its own there, such
+/// as an orchestrator's per-attempt directory. It must be owned by
 /// the calling user, must not be world-writable, and must not be a whole home
 /// or runtime directory; system trees stay denied as for every volume.
-pub fn verify_caller_owned_volume_source(source: &Path) -> Result<CallerOwnedDir> {
-    let (_fd, stat) = pin_caller_owned_dir(source)?;
+pub fn verify_caller_owned_volume_source(source: &Path) -> Result<CallerOwnedSource> {
+    let (_fd, stat) = pin_caller_owned_source(source)?;
     let caller = nix::unistd::Uid::current();
     if stat.st_uid != caller.as_raw() {
         return Err(NucleusError::ConfigError(format!(
@@ -1153,7 +1159,7 @@ pub fn verify_caller_owned_volume_source(source: &Path) -> Result<CallerOwnedDir
             "Caller-owned volume source {source:?} is world-writable"
         )));
     }
-    Ok(CallerOwnedDir {
+    Ok(CallerOwnedSource {
         dev: stat.st_dev,
         ino: stat.st_ino,
     })
@@ -1162,12 +1168,12 @@ pub fn verify_caller_owned_volume_source(source: &Path) -> Result<CallerOwnedDir
 /// Pin a bind volume source under the policy its mount was declared with.
 pub(crate) fn pin_bind_volume_source(
     source: &Path,
-    caller_owned: Option<&CallerOwnedDir>,
+    caller_owned: Option<&CallerOwnedSource>,
 ) -> Result<OwnedFd> {
     let Some(verified) = caller_owned else {
         return pin_volume_source(source);
     };
-    let (fd, stat) = pin_caller_owned_dir(source)?;
+    let (fd, stat) = pin_caller_owned_source(source)?;
     if (stat.st_dev, stat.st_ino) != (verified.dev, verified.ino) {
         return Err(NucleusError::ConfigError(format!(
             "Caller-owned volume source {source:?} changed after it was verified"
@@ -2212,12 +2218,27 @@ mod tests {
     }
 
     #[test]
-    fn caller_owned_volume_requires_a_private_directory() {
+    fn caller_owned_volume_requires_a_private_directory_or_file() {
         let dir = caller_owned_scratch();
         let file = dir.path().join("file");
         std::fs::write(&file, b"x").unwrap();
+        let verified = verify_caller_owned_volume_source(&file).unwrap();
+        pin_bind_volume_source(&file, Some(&verified)).unwrap();
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o666))
+            .unwrap();
         let err = verify_caller_owned_volume_source(&file).unwrap_err();
-        assert!(err.to_string().contains("existing directory"), "{err}");
+        assert!(err.to_string().contains("world-writable"), "{err}");
+
+        let socket = dir.path().join("socket");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let missing = dir.path().join("missing");
+        for path in [&socket, &missing] {
+            let err = verify_caller_owned_volume_source(path).unwrap_err();
+            assert!(
+                err.to_string().contains("directory or regular file"),
+                "{err}"
+            );
+        }
 
         let open = dir.path().join("open");
         std::fs::create_dir(&open).unwrap();
@@ -2230,6 +2251,19 @@ mod tests {
             // Not ours: ownership is what the option vouches for.
             assert!(verify_caller_owned_volume_source(Path::new("/var/empty")).is_err());
         }
+    }
+
+    #[test]
+    fn caller_owned_volume_is_pinned_to_the_verified_file() {
+        let dir = caller_owned_scratch();
+        let source = dir.path().join("tool");
+        std::fs::write(&source, b"x").unwrap();
+        let verified = verify_caller_owned_volume_source(&source).unwrap();
+
+        std::fs::rename(&source, dir.path().join("moved")).unwrap();
+        std::fs::write(&source, b"y").unwrap();
+        let err = pin_bind_volume_source(&source, Some(&verified)).unwrap_err();
+        assert!(err.to_string().contains("changed after"), "{err}");
     }
 
     #[test]

@@ -378,14 +378,14 @@ handler ignores it — use `SIGKILL` (or `nucleus stop`/`nucleus kill`) for a
 guaranteed teardown.
 
 **Caller-owned volumes.** `--volume` refuses every source under `/home`, `/tmp`,
-`/run` and `/var/lib`. Add the `caller-owned` option to mount a directory you
-own there, such as a per-attempt directory:
+`/run` and `/var/lib`. Add the `caller-owned` option to mount a directory or
+file you own there, such as a per-attempt directory:
 
 ```bash
 nucleus run --volume /var/lib/mitos/attempts/42:/attempt:rw,caller-owned -- ./agent
 ```
 
-The directory must be owned by the calling user and not world-writable. Whole
+The source must be owned by the calling user and not world-writable. Whole
 home and runtime directories (`/home/alice`, `/run/user/1000`), the shared
 parents themselves, system trees such as `/etc` and `/proc`, and Nucleus' own
 state stay refused.
@@ -396,6 +396,12 @@ there, such as a tool installed in your home:
 
 ```bash
 nucleus run --volume ~/.local/share/tool:/opt/tool:ro,exec,caller-owned -- /opt/tool/bin/tool
+```
+
+The source may be a single file: the workload then sees nothing beside it.
+
+```bash
+nucleus run --volume ~/bin/tool:/opt/tool:ro,exec,caller-owned -- /opt/tool
 ```
 
 `exec` is refused without `ro`, so no volume is both written and executed. A

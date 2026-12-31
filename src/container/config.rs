@@ -414,10 +414,10 @@ pub enum VolumeSource {
     /// Bind mount a host path into the container.
     Bind {
         source: PathBuf,
-        /// Set when the caller vouched for a directory it owns under an
+        /// Set when the caller vouched for a directory or file it owns under an
         /// otherwise denied host tree. See
         /// [`crate::filesystem::verify_caller_owned_volume_source`].
-        caller_owned: Option<crate::filesystem::CallerOwnedDir>,
+        caller_owned: Option<crate::filesystem::CallerOwnedSource>,
     },
     /// Mount a fresh tmpfs at the destination.
     Tmpfs { size: Option<String> },

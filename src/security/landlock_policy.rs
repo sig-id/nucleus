@@ -29,7 +29,7 @@ use landlock::{
 use serde::Deserialize;
 use tracing::{info, warn};
 
-use super::landlock::{require_abi, TARGET_ABI};
+use super::landlock::{access_at, require_abi, TARGET_ABI};
 use crate::network::NetworkMode;
 use std::os::fd::{AsFd, AsRawFd};
 use std::path::{Path, PathBuf};
@@ -260,6 +260,7 @@ impl LandlockPolicy {
             let flags = parse_access_flags(&rule.access)?;
             match PathFd::new(&rule.path) {
                 Ok(fd) => {
+                    let flags = access_at(&fd, flags)?;
                     if let Some(mounts) = &mounts {
                         // Compare the exact kernel objects added below, after pivot_root.
                         let n = fd.as_fd().as_raw_fd();
