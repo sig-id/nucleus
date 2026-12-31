@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-31
+
 ### Added
 - `--volume SOURCE:DEST:ro,exec` lets a workload execute the files of a
   read-only volume. It is refused for a volume that is written.
