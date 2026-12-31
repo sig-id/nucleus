@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `caller-owned` volumes accept a single regular file as well as a directory.
+
+### Fixed
+- A volume, provider configuration or custom Landlock rule that names a file no
+  longer fails in strict mode with "Landlock policy only partially enforced".
+
 ## [0.12.0] - 2026-12-31
 
 ### Added

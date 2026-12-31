@@ -1184,8 +1184,8 @@ enum Commands {
         /// OPTIONS is a comma-separated list of `ro`, `rw`, `caller-owned` and
         /// `exec`. `exec` lets the workload execute files of the volume, and
         /// is refused without `ro`.
-        /// `caller-owned` admits a directory you own under /home, /tmp, /run
-        /// or /var/lib, which generic volumes refuse.
+        /// `caller-owned` admits a directory or file you own under /home, /tmp,
+        /// /run or /var/lib, which generic volumes refuse.
         #[arg(long = "volume")]
         volumes: Vec<String>,
 
