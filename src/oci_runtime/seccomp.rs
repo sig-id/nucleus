@@ -329,6 +329,25 @@ fn unknown_denials(profile: &Seccomp) -> Vec<&str> {
     names.filter(|name| !known(name)).collect()
 }
 
+/// Tests some argument more than once. libseccomp allows one predicate per
+/// argument, so runc then reads every predicate as an alternative, and
+/// profiles depend on that reading.
+fn repeats_an_argument(group: &SeccompRule) -> bool {
+    let mut indices: Vec<u8> = group.args.iter().map(|a| a.index).collect();
+    indices.sort_unstable();
+    indices.dedup();
+    indices.len() < group.args.len()
+}
+
+/// Rules that also test another argument, which the alternatives no longer
+/// require: `[arg0 == A, arg0 == B, arg1 == C]` matches `arg1 == C` alone.
+fn loosened_rules(profile: &Seccomp) -> impl Iterator<Item = &SeccompRule> {
+    profile.syscalls.iter().filter(|group| {
+        let first = group.args.first().map(|a| a.index);
+        repeats_an_argument(group) && group.args.iter().any(|a| Some(a.index) != first)
+    })
+}
+
 /// The rules of one profile for one ABI, by syscall number.
 struct Table {
     abi: Abi,
@@ -372,15 +391,11 @@ impl Table {
         }
         let wide = self.abi.wide;
         let body = self.conditional.entry(nr).or_default();
-        let mut indices: Vec<u8> = group.args.iter().map(|a| a.index).collect();
-        indices.sort_unstable();
-        indices.dedup();
-        if indices.len() == group.args.len() {
+        if !repeats_an_argument(group) {
             body.extend(rule(&group.args.iter().collect::<Vec<_>>(), ret, wide)?);
         } else {
-            // libseccomp allows one predicate per argument, so runc treats
-            // repeated arguments as alternatives. Profiles depend on that
-            // reading.
+            // As runc does, even when other arguments are tested too; see
+            // `loosened_rules`.
             for arg in &group.args {
                 body.extend(rule(&[arg], ret, wide)?);
             }
@@ -508,6 +523,13 @@ impl Filter {
                     "seccomp profile denies {name:?}, which this build does not know: allowed"
                 ));
             }
+        }
+        for group in loosened_rules(profile) {
+            super::warn(&format!(
+                "seccomp rule {} for {:?} tests an argument more than once: like runc, \
+                 any single predicate matching applies it, whatever the other arguments",
+                group.action, group.names
+            ));
         }
         let mut native = Table::new(profile, NATIVE)?.program(default);
         if cfg!(target_arch = "x86_64") {
@@ -702,6 +724,56 @@ mod tests {
         let both = profile(vec![arg(0, 1), arg(1, 2)]);
         assert_eq!(eval(&both, libc::SYS_socket, [1, 2, 0, 0, 0, 0]), ALLOW);
         assert_eq!(eval(&both, libc::SYS_socket, [1, 3, 0, 0, 0, 0]), EPERM);
+    }
+
+    #[test]
+    fn mixed_repeated_arguments_read_as_runc_does_and_are_noticed() {
+        let (inet, unix, netlink) = (libc::AF_INET as u64, libc::AF_UNIX as u64, 16);
+        let (stream, dgram) = (libc::SOCK_STREAM as u64, libc::SOCK_DGRAM as u64);
+        let arg =
+            |index, value| serde_json::json!({"index": index, "value": value, "op": "SCMP_CMP_EQ"});
+        let profile = |default: &str, action: &str, args| {
+            serde_json::from_value::<Seccomp>(serde_json::json!({
+                "defaultAction": default,
+                "syscalls": [{"names": ["socket"], "action": action, "args": args}]
+            }))
+            .unwrap()
+        };
+        let mixed = vec![arg(0, inet), arg(0, unix), arg(1, stream)];
+        let socket = |filter: &Filter, family, kind| {
+            eval(filter, libc::SYS_socket, [family, kind, 0, 0, 0, 0])
+        };
+
+        // Every predicate is an alternative, for allowing and denying alike.
+        let allow = profile("SCMP_ACT_ERRNO", "SCMP_ACT_ALLOW", mixed.clone());
+        let deny = profile("SCMP_ACT_ALLOW", "SCMP_ACT_ERRNO", mixed);
+        let (allow_filter, deny_filter) = (
+            Filter::compile(&allow).unwrap(),
+            Filter::compile(&deny).unwrap(),
+        );
+        for (family, kind) in [
+            (inet, stream),
+            (unix, dgram),
+            (inet, dgram),
+            (netlink, stream),
+        ] {
+            assert_eq!(socket(&allow_filter, family, kind), ALLOW);
+            assert_eq!(socket(&deny_filter, family, kind), EPERM);
+        }
+        assert_eq!(socket(&allow_filter, netlink, dgram), EPERM);
+        assert_eq!(socket(&deny_filter, netlink, dgram), ALLOW);
+        assert_eq!(loosened_rules(&allow).count(), 1);
+        assert_eq!(loosened_rules(&deny).count(), 1);
+
+        // Only mixing repeated and other arguments changes the meaning.
+        for args in [
+            vec![arg(0, inet), arg(0, unix)],
+            vec![arg(0, inet), arg(1, stream)],
+            vec![],
+        ] {
+            let unambiguous = profile("SCMP_ACT_ERRNO", "SCMP_ACT_ALLOW", args);
+            assert_eq!(loosened_rules(&unambiguous).count(), 0);
+        }
     }
 
     fn compile_with(abi: Abi, profile: serde_json::Value) -> impl Fn(&str, [u64; 6]) -> u32 {
