@@ -390,6 +390,17 @@ home and runtime directories (`/home/alice`, `/run/user/1000`), the shared
 parents themselves, system trees such as `/etc` and `/proc`, and Nucleus' own
 state stay refused.
 
+**Programs in a volume.** Landlock lets a workload read a volume and execute
+nothing in it. Add `exec` to a read-only volume to let it run the programs
+there, such as a tool installed in your home:
+
+```bash
+nucleus run --volume ~/.local/share/tool:/opt/tool:ro,exec,caller-owned -- /opt/tool/bin/tool
+```
+
+`exec` is refused without `ro`, so no volume is both written and executed. A
+`--landlock-policy` replaces these rules with its own.
+
 **Brokered egress without a network.** `--broker-socket PATH` gives a workload
 one way out: a host unix socket behind which a host-side broker owns policy,
 credentials and auditing. It requires `--network none`, works rootless, and

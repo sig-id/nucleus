@@ -1067,7 +1067,9 @@ impl Container {
                 }
             }
             for vol in &config.volumes {
-                if vol.read_only {
+                if vol.read_only && vol.allow_execute {
+                    landlock_mgr.add_read_exec_path(&vol.dest.to_string_lossy());
+                } else if vol.read_only {
                     landlock_mgr.add_ro_path(&vol.dest.to_string_lossy());
                 } else {
                     landlock_mgr.add_rw_path(&vol.dest.to_string_lossy());
