@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-31
+
 ### Added
 - `caller-owned` volumes accept a single regular file as well as a directory.
 
